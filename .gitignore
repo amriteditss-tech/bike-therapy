@@ -1,0 +1,25 @@
+# RIDGELINE dependencies
+# The game has zero npm packages, but keep the usual suspects out of git.
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Python bytecode / virtual environments (server.py only uses the stdlib)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local tooling / secrets
+.env
+.env.*
+*.log

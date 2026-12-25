@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#122c2d" />
+    <meta
+      name="description"
+      content="RIDGELINE is a fast, free 3D downhill mountain bike game. Carve a golden-hour trail, launch kickers, land backflips and beat the clock. Plays in your browser with keyboard or touch."
+    />
+    <title>RIDGELINE — 3D Downhill Bike Game</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="preload" href="./fonts/Bungee-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/Outfit-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./css/style.css" />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three.module.min.js" } }
+    </script>
+  </head>
+  <body data-state="loading">
+    <div id="app">
+      <canvas id="game-canvas" aria-label="RIDGELINE 3D downhill mountain bike game"></canvas>
+      <div class="screen-shade" aria-hidden="true"></div>
+
+      <!-- ───────────────────────────── HUD ───────────────────────────── -->
+      <div id="hud" class="hud" aria-hidden="true">
+        <div class="hud-top">
+          <section class="hud-card hud-progress" aria-label="Trail progress">
+            <div class="hud-eyebrow">
+              <span class="brand-mini"><i></i>RIDGELINE</span>
+              <span id="gate-remaining">NEXT GATE 260 m</span>
+            </div>
+            <div class="progress-track">
+              <div id="gate-fill" class="progress-fill"></div>
+              <span class="progress-flag" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M6 3v18M6 4h11l-2.5 4L17 12H6" /></svg>
+              </span>
+            </div>
+            <div class="distance-row">
+              <strong id="distance">0</strong><span>M DESCENDED</span>
+            </div>
+          </section>
+
+          <section class="timer-wrap" id="timer-wrap" aria-label="Time remaining">
+            <span class="timer-label">TIME LEFT</span>
+            <div class="timer-dial">
+              <svg viewBox="0 0 100 100" aria-hidden="true">
+                <circle class="timer-ring-bg" cx="50" cy="50" r="43" />
+                <circle id="timer-ring" class="timer-ring-fill" cx="50" cy="50" r="43" />
+              </svg>
+              <strong id="time">55</strong>
+            </div>
+          </section>
+
+          <section class="hud-card hud-score" aria-label="Score">
+            <div class="hud-eyebrow">
+              <span>SCORE</span>
+              <span id="best-score">BEST 0</span>
+            </div>
+            <strong id="score" class="score-value">000000</strong>
+            <div class="speed-row">
+              <span><b id="speed">0</b><small>KM/H</small></span>
+              <span id="state-chip" class="state-chip">ON TRAIL</span>
+            </div>
+          </section>
+        </div>
+
+        <div id="combo" class="combo" aria-live="polite">
+          <span id="combo-label">COMBO 0</span>
+          <strong id="combo-mult">x1</strong>
+        </div>
+
+        <div class="hud-bottom">
+          <div class="boost-wrap" aria-label="Nitro boost">
+            <div class="boost-head"><span>NITRO</span><span id="boost-value">55%</span></div>
+            <div class="boost-track"><div id="boost-fill" class="boost-fill"></div></div>
+            <div class="boost-hint">SHIFT TO BOOST · COINS REFILL IT</div>
+          </div>
+          <div class="desktop-hints" aria-hidden="true">
+            <span><kbd>A</kbd><kbd>D</kbd> STEER</span>
+            <span><kbd>W</kbd> PEDAL</span>
+            <span><kbd>S</kbd> BRAKE</span>
+            <span><kbd>SPACE</kbd> JUMP</span>
+            <span><kbd>SHIFT</kbd> BOOST</span>
+          </div>
+        </div>
+        <div id="air-tip" class="air-tip" aria-hidden="true">AIR TIME · <kbd>A</kbd><kbd>D</kbd> SPIN · <kbd>W</kbd> BACKFLIP · <kbd>S</kbd> FRONTFLIP</div>
+      </div>
+
+      <!-- ───────────────────────────── POPUPS ───────────────────────────── -->
+      <div id="popups" class="popups" aria-live="polite"></div>
+      <div id="center-banner" class="center-banner" aria-live="polite">
+        <span id="banner-eyebrow">RIDGELINE</span>
+        <strong id="banner-title">DROP IN</strong>
+        <span id="banner-sub">Ride hard. Land clean.</span>
+      </div>
+
+      <!-- ───────────────────────────── TOUCH ───────────────────────────── -->
+      <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
+        <div class="touch-cluster touch-left">
+          <button class="touch-btn touch-arrow" data-action="left" aria-label="Steer left" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+          <button class="touch-btn touch-arrow" data-action="right" aria-label="Steer right" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+          </button>
+        </div>
+        <div class="touch-cluster touch-right">
+          <button class="touch-btn touch-brake" data-action="brake" aria-label="Brake" type="button">BRAKE</button>
+          <button class="touch-btn touch-flip" data-action="flip" aria-label="Backflip in the air" type="button">FLIP</button>
+          <button class="touch-btn touch-boost" data-action="boost" aria-label="Hold for nitro boost" type="button">BOOST</button>
+          <button class="touch-btn touch-jump" data-action="jump" aria-label="Jump" type="button">JUMP</button>
+        </div>
+      </div>
+
+      <!-- ───────────────────────────── TOP BUTTONS ───────────────────────────── -->
+      <button id="pause-btn" class="round-btn pause-btn" type="button" aria-label="Pause game">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+      </button>
+      <button id="sound-btn" class="round-btn sound-btn" type="button" aria-label="Toggle sound" title="Toggle sound (M)">
+        <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" />
+          <path d="M16 8.5a5 5 0 010 7M18.8 6a8.5 8.5 0 010 12" />
+        </svg>
+        <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" />
+          <path d="M17 9l4 6M21 9l-4 6" />
+        </svg>
+      </button>
+
+      <!-- ───────────────────────────── LOADING ───────────────────────────── -->
+      <div id="screen-loading" class="screen loading-screen">
+        <div class="loader-wheel" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" /><path d="M32 7v50M7 32h50M14 14l36 36M50 14L14 50" /></svg>
+        </div>
+        <p class="loader-word">RIDGELINE</p>
+        <p class="loader-small">Warming up the trail…</p>
+      </div>
+
+      <!-- ───────────────────────────── START ───────────────────────────── -->
+      <div id="screen-start" class="screen start-screen is-hidden">
+        <div class="start-glow" aria-hidden="true"></div>
+        <section class="hero-panel">
+          <p class="kicker"><span class="kicker-line"></span>DOWNHILL MOUNTAIN BIKE</p>
+          <h1 class="hero-title" aria-label="Ridgeline">
+            <span>RIDGE</span><span class="title-accent">LINE</span>
+          </h1>
+          <p class="hero-lede">
+            A golden-hour trail. Big kickers. No brakes on style.<br class="desktop-only" />
+            Carve the ridge, land the flip and outrun the clock.
+          </p>
+
+          <div class="hero-actions">
+            <button id="start-btn" class="btn btn-primary" type="button">
+              <span>START RIDE</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            </button>
+            <button id="how-btn" class="btn btn-ghost" type="button">HOW TO PLAY</button>
+          </div>
+
+          <div class="best-strip">
+            <div class="best-item">
+              <span>PERSONAL BEST</span>
+              <strong id="best-score-menu">000000</strong>
+            </div>
+            <div class="best-divider"></div>
+            <div class="best-item">
+              <span>LONGEST RIDE</span>
+              <strong><span id="best-distance-menu">0</span><small>M</small></strong>
+            </div>
+            <div class="best-divider"></div>
+            <div class="best-item">
+              <span>RUNS FINISHED</span>
+              <strong id="runs-menu">0</strong>
+            </div>
+          </div>
+
+          <ul class="hero-features" aria-label="Game features">
+            <li><span class="dot"></span>Endless procedural ridge</li>
+            <li><span class="dot"></span>360s, backflips &amp; combos</li>
+            <li><span class="dot"></span>Keyboard + touch controls</li>
+          </ul>
+        </section>
+
+        <aside class="start-aside" aria-hidden="true">
+          <div class="stamp">
+            <span>FREE RIDE</span>
+            <strong>01</strong>
+            <small>GOLDEN HOUR SESSION</small>
+          </div>
+        </aside>
+
+        <div class="start-footer">
+          <span><kbd>ENTER</kbd> START</span>
+          <span><kbd>A</kbd><kbd>D</kbd> STEER</span>
+          <span><kbd>SPACE</kbd> JUMP</span>
+          <span><kbd>SHIFT</kbd> BOOST</span>
+          <span class="footer-note">PROCEDURAL 3D · RUNS OFFLINE</span>
+        </div>
+      </div>
+
+      <!-- ───────────────────────────── HOW TO PLAY ───────────────────────────── -->
+      <div id="screen-how" class="screen modal-screen is-hidden" role="dialog" aria-modal="true" aria-labelledby="how-title">
+        <div class="modal-card how-card">
+          <button id="how-close" class="card-close" type="button" aria-label="Close how to play">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+          <p class="eyebrow">FIELD GUIDE</p>
+          <h2 id="how-title">RIDE THE RIDGE</h2>
+          <div class="guide-grid">
+            <div class="guide-block">
+              <h3>On the ground</h3>
+              <dl class="key-list">
+                <div><dt><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></dt><dd>Steer &amp; carve</dd></div>
+                <div><dt><kbd>W</kbd> / <kbd>↑</kbd></dt><dd>Pedal harder</dd></div>
+                <div><dt><kbd>S</kbd> / <kbd>↓</kbd></dt><dd>Brake</dd></div>
+                <div><dt><kbd>SPACE</kbd></dt><dd>Hop logs &amp; rocks</dd></div>
+                <div><dt><kbd>SHIFT</kbd></dt><dd>Hold for nitro boost</dd></div>
+              </dl>
+            </div>
+            <div class="guide-block">
+              <h3>In the air</h3>
+              <dl class="key-list">
+                <div><dt><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></dt><dd>360° spins</dd></div>
+                <div><dt><kbd>W</kbd> / <kbd>↑</kbd></dt><dd>Backflip (hold)</dd></div>
+                <div><dt><kbd>S</kbd> / <kbd>↓</kbd></dt><dd>Frontflip (hold)</dd></div>
+                <div><dt><kbd>F</kbd></dt><dd>Backflip alt. key</dd></div>
+                <div><dt>Release</dt><dd>Auto-levels near landing</dd></div>
+              </dl>
+            </div>
+            <div class="guide-block guide-touch">
+              <h3>On a phone</h3>
+              <p><b>◀ ▶</b> steer on the ground and spin in the air.</p>
+              <p><b>JUMP</b> hops. Hold <b>BOOST</b> for nitro. Hold <b>FLIP</b> in the air for a backflip. <b>BRAKE</b> slows you down. You pedal automatically.</p>
+            </div>
+            <div class="guide-block guide-scoring">
+              <h3>Scoring &amp; survival</h3>
+              <p><b>Golden rings</b> add 50 points × your combo and refill nitro.</p>
+              <p><b>Orange flags</b> mark kickers — boost up them for huge air and big flips.</p>
+              <p><b>Gates</b> add <b>+13 seconds</b>. Clean landings build your combo; a crash costs <b>3 seconds</b> and resets it.</p>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn btn-primary" id="how-gotit" type="button">GOT IT</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────────────────────── PAUSE ───────────────────────────── -->
+      <div id="screen-pause" class="screen modal-screen is-hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-card pause-card">
+          <p class="eyebrow">PAUSED</p>
+          <h2 id="pause-title">TAKE A BREATHER</h2>
+          <p class="modal-lede">The trail isn't going anywhere. Catch your breath, then drop back in.</p>
+          <div class="pause-actions">
+            <button id="resume-btn" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7V5z" /></svg>
+              RESUME RIDE
+            </button>
+            <button id="restart-pause-btn" class="btn btn-ghost" type="button">RESTART RUN</button>
+            <button id="quit-btn" class="btn btn-ghost" type="button">QUIT TO MENU</button>
+          </div>
+          <div class="pause-mini-stats">
+            <div><span>SCORE</span><strong id="pause-score">0</strong></div>
+            <div><span>DISTANCE</span><strong id="pause-distance">0 m</strong></div>
+            <div><span>GATES</span><strong id="pause-gates">0</strong></div>
+          </div>
+          <div class="pause-tips">
+            <span><kbd>SHIFT</kbd> Nitro</span>
+            <span><kbd>SPACE</kbd> Jump</span>
+            <span><kbd>W</kbd> Backflip in the air</span>
+            <span><kbd>A</kbd><kbd>D</kbd> Spin in the air</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────────────────────── RESULTS ───────────────────────────── -->
+      <div id="screen-over" class="screen result-screen is-hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
+        <div class="result-shade" aria-hidden="true"></div>
+        <section class="result-card">
+          <p class="eyebrow" id="result-eyebrow">TIME'S UP</p>
+          <h2 id="result-title">RUN COMPLETE</h2>
+          <div id="new-best-badge" class="new-best is-hidden">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.6 6.3L21 9l-5 4.3 1.6 6.7L12 16.6 6.4 20l1.6-6.7L3 9l6.4-.7L12 2z" /></svg>
+            NEW PERSONAL BEST
+          </div>
+          <div class="result-score">
+            <span>FINAL SCORE</span>
+            <strong id="result-score">000000</strong>
+          </div>
+          <div class="result-grid">
+            <div><span>DISTANCE</span><strong id="result-distance">0 m</strong></div>
+            <div><span>GATES CLEARED</span><strong id="result-gates">0</strong></div>
+            <div><span>RINGS COLLECTED</span><strong id="result-tokens">0</strong></div>
+            <div><span>TOP SPEED</span><strong id="result-speed">0 km/h</strong></div>
+            <div><span>MAX COMBO</span><strong id="result-combo">x1</strong></div>
+            <div><span>CRASHES</span><strong id="result-crashes">0</strong></div>
+          </div>
+          <div class="result-trick">
+            <span>BEST TRICK</span>
+            <strong id="result-trick">—</strong>
+          </div>
+          <div class="result-actions">
+            <button id="again-btn" class="btn btn-primary" type="button">
+              <span>RIDE AGAIN</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            </button>
+            <button id="menu-btn" class="btn btn-ghost" type="button">MAIN MENU</button>
+          </div>
+        </section>
+      </div>
+
+      <noscript>
+        <div class="noscript">RIDGELINE needs JavaScript enabled to render its 3D trail.</div>
+      </noscript>
+    </div>
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
