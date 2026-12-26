@@ -1003,7 +1003,12 @@ def target_or(c, fallback):
 
 
 def shipped_for(entry: dict, targets: list[dict]) -> bool:
-    return any(entry["path"].endswith(t["source"].replace("zip:", "")) or entry["path"] == t["source"] for t in targets)
+    """True only when a target matches this source *and* its output exists on disk."""
+    return any(
+        (entry["path"].endswith(t["source"].replace("zip:", "")) or entry["path"] == t["source"])
+        and (ASSET_ROOT / t["out"]).is_file()
+        for t in targets
+    )
 
 
 # ---------------------------------------------------------------------------

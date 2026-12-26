@@ -346,7 +346,7 @@
       "triangles": 92775,
       "source": "directory",
       "path": "2024_koenigsegg_chimera.glb",
-      "shipped": true
+      "shipped": false
     },
     {
       "name": "bmw_m4",
@@ -376,7 +376,7 @@
       "triangles": 277011,
       "source": "directory",
       "path": "jeep_wrangler_rubicon_4xe_2024.glb",
-      "shipped": true
+      "shipped": false
     },
     {
       "name": "Mercedes+Benz+GLS+580",
