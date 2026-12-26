@@ -369,7 +369,7 @@ export class GameUI {
     sectorTexts.forEach((txt, i) => {
       const el = this.el.sectorTimes[i];
       if (el && el.textContent !== txt) el.textContent = txt;
-      if (el) el.classList.toggle('is-live', i === d.sector && t == null);
+      if (el) el.classList.toggle('is-live', i === d.sector && (d.lastSectorTimes || [])[i] == null);
     });
 
     // Warning LEDs + chips.

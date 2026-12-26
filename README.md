@@ -92,7 +92,7 @@ Shipped assets (after optimisation):
 ## Development
 
 ```bash
-npm test          # 53 Node tests: track math, physics, rig, input, manifest, game
+npm test          # 56 Node tests: track math, physics, rig, input, manifest, UI, game
 npm start         # local static server (python3 server.py)
 ```
 

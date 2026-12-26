@@ -76,7 +76,8 @@ async function boot() {
   const canvas = document.getElementById('game-canvas');
   const save = loadSave();
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
-  const quality = save.quality || detectQuality();
+  let quality = save.quality || detectQuality();
+  if (!QUALITY_TIERS[quality]) quality = detectQuality();
 
   let renderer;
   try {
