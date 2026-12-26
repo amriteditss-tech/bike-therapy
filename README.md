@@ -12,7 +12,7 @@ accounts, no build step, no third-party CDN.
 Once GitHub Pages is enabled for this repository, the game is live at:
 
 ```
-https://<your-github-username>.github.io/<repository-name>/
+https://amriteditss-tech.github.io/bike-therapy/
 ```
 
 Or play locally (see below). The game is a static site, so any static host works (GitHub Pages,
