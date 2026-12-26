@@ -1,6 +1,11 @@
 /**
- * Unified keyboard + multitouch controls.
- * Touch buttons carry a `data-action` attribute (left, right, jump, boost, flip, brake).
+ * Unified keyboard + multitouch + gamepad controls for the motorcycle.
+ *
+ * Touch buttons carry a `data-action` attribute:
+ *   left, right, throttle, brake, clutch, shiftUp, shiftDown, reset, kill
+ *
+ * Edge-triggered actions (shiftUp, shiftDown, reset, kill, confirm) are queued
+ * and consumed once per press by the game loop.
  */
 const KEY_ACTIONS = {
   KeyA: 'left',
@@ -11,13 +16,21 @@ const KEY_ACTIONS = {
   ArrowUp: 'throttle',
   KeyS: 'brake',
   ArrowDown: 'brake',
-  Space: 'jump',
-  ShiftLeft: 'boost',
-  ShiftRight: 'boost',
-  KeyF: 'flip',
+  KeyC: 'clutch',
+  KeyE: 'shiftUp',
+  KeyQ: 'shiftDown',
+  KeyR: 'reset',
+  KeyX: 'kill',
+  KeyV: 'camera',
 };
 
-const TOUCH_ACTIONS = ['left', 'right', 'jump', 'boost', 'flip', 'brake', 'throttle'];
+const TOUCH_ACTIONS = [
+  'left', 'right', 'throttle', 'brake', 'clutch',
+  'shiftUp', 'shiftDown', 'reset', 'kill',
+];
+
+/** Held-state actions; everything else is edge-triggered. */
+const HELD_ACTIONS = new Set(['left', 'right', 'throttle', 'brake', 'clutch']);
 
 export class Input {
   constructor({ onPause, onAnyInput } = {}) {
@@ -27,15 +40,21 @@ export class Input {
     this.codes = new Set();
     this.touch = Object.fromEntries(TOUCH_ACTIONS.map((a) => [a, false]));
     this.touchMode = false;
-    this.jumpQueued = false;
     this.confirmQueued = false;
+    this._edges = { shiftUp: false, shiftDown: false, reset: false, kill: false, camera: false };
     this._playingGuard = null;
     this._buttons = new Map();
     this._activePointers = new Map();
+    this._gamepadIndex = null;
+    this._gamepadPrev = {};
 
     this._onKeyDown = this._handleKeyDown.bind(this);
     this._onKeyUp = this._handleKeyUp.bind(this);
     this._onBlur = this._clearAll.bind(this);
+    this._onGamepad = (e) => {
+      if (e.type === 'gamepadconnected') this._gamepadIndex = e.gamepad.index;
+      else if (this._gamepadIndex === e.gamepad?.index) this._gamepadIndex = null;
+    };
     this._onContextMenu = (e) => {
       if (e.target.closest?.('.touch-btn')) e.preventDefault();
     };
@@ -48,6 +67,8 @@ export class Input {
     window.addEventListener('blur', this._onBlur);
     document.addEventListener('visibilitychange', this._onVisibility);
     document.addEventListener('contextmenu', this._onContextMenu);
+    window.addEventListener?.('gamepadconnected', this._onGamepad);
+    window.addEventListener?.('gamepaddisconnected', this._onGamepad);
 
     this._bindTouchButtons();
   }
@@ -66,11 +87,10 @@ export class Input {
         btn.setPointerCapture?.(e.pointerId);
         this._activePointers.set(e.pointerId, action);
         this.touchMode = true;
-        if (action === 'jump') {
-          // A tap always counts as a fresh jump edge, even if another finger holds JUMP.
-          this.jumpQueued = true;
-        } else {
+        if (HELD_ACTIONS.has(action)) {
           this.touch[action] = true;
+        } else {
+          this._edges[action] = true;
         }
         btn.classList.add('is-down');
         btn.setAttribute('aria-pressed', 'true');
@@ -88,14 +108,13 @@ export class Input {
           }
         }
         if (!stillHeld) {
-          if (held !== 'jump') this.touch[held] = false;
+          if (HELD_ACTIONS.has(held)) this.touch[held] = false;
           this._refreshButton(held);
         }
       };
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('lostpointercapture', release);
-      // Prevent the synthetic click from stealing focus on touch devices.
       btn.addEventListener('click', (e) => e.preventDefault());
     });
   }
@@ -127,7 +146,6 @@ export class Input {
     }
 
     if (code === 'Enter') {
-      // A focused button activates itself natively on Enter.
       if (isButton) return;
       e.preventDefault();
       if (e.repeat) return;
@@ -139,14 +157,14 @@ export class Input {
     const action = KEY_ACTIONS[code];
     if (!action) return;
 
-    // Space activates a focused UI button in menus/pause instead of jumping.
-    if (isButton && code === 'Space' && !this._playingGuard?.()) return;
+    // Space activates a focused UI button in menus; the guard hands it back in-game.
+    if (isButton && !this._playingGuard?.()) return;
 
     e.preventDefault();
     this.onAnyInput?.();
     if (e.repeat) return;
     this.codes.add(code);
-    if (action === 'jump') this.jumpQueued = true;
+    if (!HELD_ACTIONS.has(action)) this._edges[action] = true;
   }
 
   _handleKeyUp(e) {
@@ -160,11 +178,10 @@ export class Input {
       this.touch[action] = false;
       this._refreshButton(action);
     }
-    this.jumpQueued = false;
+    for (const k of Object.keys(this._edges)) this._edges[k] = false;
     this.confirmQueued = false;
   }
 
-  /** Lets the game tell the input layer whether gameplay is currently active. */
   setPlayingGuard(fn) {
     this._playingGuard = fn;
   }
@@ -173,48 +190,67 @@ export class Input {
     return codes.some((c) => this.codes.has(c));
   }
 
-  get left() {
-    return this._key('KeyA', 'ArrowLeft') || this.touch.left;
+  _pollGamepad() {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+    const pads = navigator.getGamepads();
+    const pad = this._gamepadIndex !== null ? pads[this._gamepadIndex] : pads.find(Boolean);
+    return pad || null;
   }
 
-  get right() {
-    return this._key('KeyD', 'ArrowRight') || this.touch.right;
+  /** Steering axis, -1 (left) … +1 (right), gamepad analog when present. */
+  get steer() {
+    const pad = this._pollGamepad();
+    if (pad && Math.abs(pad.axes[0] || 0) > 0.08) return Math.max(-1, Math.min(1, pad.axes[0]));
+    const left = this._key('KeyA', 'ArrowLeft') || this.touch.left;
+    const right = this._key('KeyD', 'ArrowRight') || this.touch.right;
+    return (right ? 1 : 0) - (left ? 1 : 0);
   }
 
   get throttle() {
-    // On touch devices the bike pedals itself unless the rider is braking.
-    const mobileAuto = this.touchMode && !this.touch.brake;
-    return this._key('KeyW', 'ArrowUp') || this.touch.throttle || mobileAuto;
-  }
-
-  /**
-   * Throttle from real player input only, without the touch auto-pedal.
-   * Air tricks read this so a phone rider doesn't backflip on every jump.
-   */
-  get manualThrottle() {
-    return this._key('KeyW', 'ArrowUp') || this.touch.throttle;
+    const pad = this._pollGamepad();
+    if (pad && pad.buttons[7]?.value) return pad.buttons[7].value;
+    return (this._key('KeyW', 'ArrowUp') || this.touch.throttle) ? 1 : 0;
   }
 
   get brake() {
-    return this._key('KeyS', 'ArrowDown') || this.touch.brake;
+    const pad = this._pollGamepad();
+    if (pad && pad.buttons[6]?.value) return pad.buttons[6].value;
+    return (this._key('KeyS', 'ArrowDown') || this.touch.brake) ? 1 : 0;
   }
 
-  get boost() {
-    return this._key('ShiftLeft', 'ShiftRight') || this.touch.boost;
+  get clutch() {
+    return this._key('KeyC') || this.touch.clutch;
   }
 
-  get flip() {
-    return this._key('KeyF') || this.touch.flip;
+  /** Pads gamepad edge buttons into the same queues as key presses. */
+  pollEdges() {
+    const pad = this._pollGamepad();
+    if (!pad) return;
+    const prev = this._gamepadPrev;
+    const edge = (idx, name) => {
+      const now = pad.buttons[idx]?.pressed ?? false;
+      if (now && !prev[name]) this._edges[name] = true;
+      prev[name] = now;
+    };
+    edge(0, 'shiftUp'); // A / cross
+    edge(1, 'shiftDown'); // B / circle
+    edge(2, 'reset'); // X / square
+    edge(3, 'kill'); // Y / triangle
+    edge(9, 'pause');
   }
 
-  /** Consume the jump press edge (keyboard or touch). */
-  consumeJump() {
-    if (!this.jumpQueued) return false;
-    this.jumpQueued = false;
+  _consumeEdge(name) {
+    if (!this._edges[name]) return false;
+    this._edges[name] = false;
     return true;
   }
 
-  /** Enter press edge, used to start / resume runs when no button is focused. */
+  consumeShiftUp() { return this._consumeEdge('shiftUp'); }
+  consumeShiftDown() { return this._consumeEdge('shiftDown'); }
+  consumeReset() { return this._consumeEdge('reset'); }
+  consumeKill() { return this._consumeEdge('kill'); }
+  consumeCamera() { return this._consumeEdge('camera'); }
+
   consumeConfirm() {
     if (!this.confirmQueued) return false;
     this.confirmQueued = false;
@@ -222,16 +258,14 @@ export class Input {
   }
 
   resetEdges() {
-    this.jumpQueued = false;
+    for (const k of Object.keys(this._edges)) this._edges[k] = false;
     this.confirmQueued = false;
   }
 
-  /** True while any movement key or touch control is held. */
   anyHeld() {
     return this.codes.size > 0 || Object.values(this.touch).some(Boolean);
   }
 
-  /** Blur any held touch buttons (used when overlays open mid-run). */
   releaseAll() {
     this._clearAll();
   }

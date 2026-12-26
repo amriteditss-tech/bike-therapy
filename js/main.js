@@ -3,9 +3,20 @@ import { Input } from './input.js';
 import { AudioEngine } from './audio.js';
 import { GameUI } from './ui.js';
 import { Game } from './game.js';
+import { AssetLibrary } from './assets.js';
+import { World, QUALITY_TIERS } from './world.js';
 
-const SAVE_KEY = 'ridgeline.save.v1';
-const DEFAULT_SAVE = { bestScore: 0, bestDistance: 0, runs: 0, sound: true };
+const SAVE_KEY = 'ridgeline-gp.save.v1';
+const DEFAULT_SAVE = {
+  bestLap: 0,
+  races: 0,
+  topSpeed: 0,
+  sound: true,
+  quality: null, // auto-detect on first run
+  livery: 0,
+  setup: 'race',
+  laps: 3,
+};
 
 function loadSave() {
   try {
@@ -13,14 +24,35 @@ function loadSave() {
     if (!raw) return { ...DEFAULT_SAVE };
     const data = JSON.parse(raw);
     return {
-      bestScore: Math.max(0, Math.floor(Number(data.bestScore) || 0)),
-      bestDistance: Math.max(0, Math.floor(Number(data.bestDistance) || 0)),
-      runs: Math.max(0, Math.floor(Number(data.runs) || 0)),
+      bestLap: Math.max(0, Number(data.bestLap) || 0),
+      races: Math.max(0, Math.floor(Number(data.races) || 0)),
+      topSpeed: Math.max(0, Number(data.topSpeed) || 0),
       sound: data.sound !== false,
+      quality: data.quality || null,
+      livery: Math.max(0, Math.floor(Number(data.livery) || 0)),
+      setup: data.setup || 'race',
+      laps: [1, 3, 5].includes(data.laps) ? data.laps : 3,
     };
   } catch {
     return { ...DEFAULT_SAVE };
   }
+}
+
+function persist(save) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch {
+    /* private mode / quota — persistence is optional */
+  }
+}
+
+function detectQuality() {
+  const mem = navigator.deviceMemory || navigator.hardwareConcurrency || 4;
+  const dpr = window.devicePixelRatio || 1;
+  const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+  if (mem >= 8 && dpr <= 2 && !coarse) return 'ultra';
+  if (mem >= 6) return 'high';
+  return coarse ? 'balanced' : 'high';
 }
 
 function showFatal(message) {
@@ -29,96 +61,186 @@ function showFatal(message) {
   loading.innerHTML = '';
   const title = document.createElement('p');
   title.className = 'loader-word';
-  title.textContent = 'RIDGELINE';
+  title.textContent = 'RIDGELINE GP';
   const text = document.createElement('p');
   text.className = 'loader-small';
-  text.style.maxWidth = '32ch';
+  text.style.maxWidth = '34ch';
   text.style.textAlign = 'center';
-  text.style.lineHeight = '1.55';
+  text.style.lineHeight = '1.6';
   text.textContent = message;
   loading.append(title, text);
   document.body.dataset.state = 'fatal';
-}
-
-/** Faces are needed before the World paints its gate banners onto canvases. */
-async function loadFonts() {
-  if (!document.fonts?.load) return;
-  try {
-    await Promise.all([
-      document.fonts.load('400 24px Bungee'),
-      document.fonts.load('700 16px Outfit'),
-      document.fonts.load('800 16px Outfit'),
-    ]);
-    await document.fonts.ready;
-  } catch {
-    // System fallback fonts are fine if the browser refuses the Font Loading API.
-  }
 }
 
 async function boot() {
   const canvas = document.getElementById('game-canvas');
   const save = loadSave();
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
-
-  await loadFonts();
+  const quality = save.quality || detectQuality();
 
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: quality !== 'balanced',
       powerPreference: 'high-performance',
       alpha: false,
       stencil: false,
     });
   } catch (error) {
     console.error('WebGL init failed', error);
-    showFatal('RIDGELINE needs WebGL to draw its 3D ridge. Try enabling hardware acceleration or opening the game in a newer browser.');
+    showFatal('RIDGELINE GP needs WebGL to draw the Jerez circuit. Try enabling hardware acceleration or a newer browser.');
     return;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const tier = QUALITY_TIERS[quality];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.pixelRatioCap));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.06;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(
-    63,
+    58,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.1,
-    1500,
+    4000,
   );
-  camera.position.set(10, 4, -8);
+  camera.position.set(3.5, 1.4, 3.5);
+  camera.rotation.order = 'YXZ';
 
   const audio = new AudioEngine(save.sound);
-  let game = null;
-  let ui = null;
-  let input = null;
+  const handlers = {};
+  const ui = new GameUI(handlers);
 
-  /* ----------------------------- actions ----------------------------- */
+  const assets = new AssetLibrary();
+  await assets.load({
+    base: '.',
+    onProgress: ({ frac, label }) => ui.setLoadingProgress({ frac, label }),
+  });
 
-  function beginRide() {
-    if (!game) return;
-    audio.unlock();
-    audio.setEnabled(save.sound);
-    game.startRun();
+  const world = new World(renderer, scene, camera, assets, {
+    quality,
+    reducedMotion,
+    maxAnisotropy: 16,
+  });
+  world.buildMinimap(150, 150);
+
+  /* ----------------------------- game + handlers ----------------------------- */
+
+  const game = new Game({
+    camera,
+    input: null,
+    audio,
+    ui,
+    world,
+    manifest: assets.manifest,
+    save,
+    reducedMotion,
+  });
+  game.selection.liveryIndex = save.livery;
+  game.selection.setupId = save.setup;
+  game.selection.laps = save.laps;
+
+  const input = new Input({
+    onPause: () => game.togglePause(),
+    onAnyInput: () => audio.unlock(),
+  });
+  input.setPlayingGuard(() => game.state === 'racing' || game.state === 'grid');
+  game.input = input;
+
+  Object.assign(handlers, {
+    onStart: () => {
+      audio.unlock();
+      audio.play('click');
+      game.startRace();
+    },
+    onResume: () => {
+      audio.unlock();
+      game.resumeRace();
+    },
+    onRestart: () => {
+      audio.unlock();
+      game.startRace();
+    },
+    onAgain: () => {
+      audio.unlock();
+      game.startRace();
+    },
+    onQuit: () => {
+      audio.unlock();
+      audio.play('back');
+      game.quitToMenu();
+      refreshGarage();
+    },
+    onMenu: () => {
+      audio.unlock();
+      audio.play('back');
+      game.quitToMenu();
+      refreshGarage();
+    },
+    onPauseToggle: () => {
+      audio.unlock();
+      game.togglePause();
+    },
+    onSoundToggle: () => toggleSound(),
+    onSelectLivery: (index) => {
+      audio.unlock();
+      audio.play('click');
+      save.livery = game.selectLivery(index) ? index : save.livery;
+      persist(save);
+    },
+    onSelectSetup: (id) => {
+      audio.unlock();
+      audio.play('click');
+      game.selectSetup(id);
+      save.setup = id;
+      persist(save);
+    },
+    onSelectLaps: (laps) => {
+      audio.unlock();
+      audio.play('click');
+      game.selection.laps = laps;
+      save.laps = laps;
+      persist(save);
+    },
+    onSelectQuality: (q) => {
+      audio.unlock();
+      audio.play('click');
+      save.quality = q;
+      persist(save);
+      applyQuality(q, true);
+    },
+  });
+
+  function refreshGarage() {
+    ui.buildGarage({
+      bike: assets.manifest.bikes[0],
+      track: assets.manifest.track,
+      garage: assets.manifest.garage,
+      selection: game.selection,
+      quality,
+    });
+    ui.updateBest({ bestLap: save.bestLap, races: save.races, topSpeed: save.topSpeed });
   }
 
-  function handlePauseKey() {
-    if (!game) return;
-    if (game.state === 'playing') {
-      game.pauseRun();
-    } else if (game.state === 'paused') {
-      audio.unlock();
-      game.resumeRun();
-    } else if (game.state === 'menu' && ui?.howOpen) {
-      audio.play('back');
-      ui.closeHow();
+  function applyQuality(q, rebuild = false) {
+    const t = QUALITY_TIERS[q];
+    if (!t) return;
+    quality = q;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, t.pixelRatioCap));
+    const size = new THREE.Vector2();
+    renderer.getSize(size);
+    world.composer?.setSize(size.x, size.y);
+    if (world.bloomPass) {
+      world.bloomPass.enabled = t.bloom;
+      world.bloomPass.strength = t.bloomStrength;
     }
+    if (world.ssaoPass) world.ssaoPass.enabled = t.ssao;
+    if (rebuild) refreshGarage();
   }
 
   function toggleSound() {
@@ -126,77 +248,21 @@ async function boot() {
     audio.setEnabled(save.sound);
     audio.unlock();
     if (save.sound) audio.play('click');
-    ui?.setSound(save.sound);
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
-    } catch {
-      /* storage can be unavailable in private mode */
-    }
+    ui.setSound(save.sound);
+    persist(save);
   }
 
-  const handlers = {
-    onStart: () => beginRide(),
-    onResume: () => {
-      audio.unlock();
-      game?.resumeRun();
-    },
-    onRestart: () => beginRide(),
-    onQuit: () => {
-      audio.unlock();
-      audio.play('back');
-      game?.enterMenu();
-    },
-    onAgain: () => beginRide(),
-    onMenu: () => {
-      audio.unlock();
-      audio.play('back');
-      game?.enterMenu();
-    },
-    onPauseToggle: () => {
-      audio.unlock();
-      game?.togglePause();
-    },
-    onSoundToggle: () => toggleSound(),
-  };
-
-  ui = new GameUI(handlers);
-  ui.setSound(save.sound);
-  ui.updateBest({ score: save.bestScore, distance: save.bestDistance, runs: save.runs });
-
-  input = new Input({
-    onPause: handlePauseKey,
-    onAnyInput: () => audio.unlock(),
-  });
-
-  game = new Game({ scene, camera, input, audio, ui, reducedMotion });
-  input.setPlayingGuard(() => game.state === 'playing');
-
-  audio.setEnabled(save.sound);
-
-  /* ----------------------------- run persistence ----------------------------- */
-
   game.onRunEnd = (summary) => {
-    const isNewBest = summary.score > save.bestScore;
-    save.bestScore = Math.max(save.bestScore, summary.score);
-    save.bestDistance = Math.max(save.bestDistance, summary.distance);
-    save.runs += 1;
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
-    } catch {
-      /* ignore quota / privacy errors */
-    }
-
-    ui.updateBest({ score: save.bestScore, distance: save.bestDistance, runs: save.runs });
-    ui.showSummary({ ...summary, isNewBest });
-
-    if (isNewBest && summary.score > 0) {
-      window.setTimeout(() => {
-        if (game.state === 'over') audio.play('newbest');
-      }, 420);
-    }
+    const newBest = !save.bestLap || (summary.bestLap && summary.bestLap < save.bestLap);
+    if (newBest && summary.bestLap) save.bestLap = summary.bestLap;
+    save.topSpeed = Math.max(save.topSpeed, Math.round(summary.topSpeedKmh || 0));
+    save.races += 1;
+    persist(save);
+    ui.updateBest({ bestLap: save.bestLap, races: save.races, topSpeed: save.topSpeed });
+    if (newBest) window.setTimeout(() => audio.play('newbest'), 900);
   };
 
-  /* ----------------------------- input + viewport glue ----------------------------- */
+  /* ----------------------------- keyboard glue ----------------------------- */
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -208,35 +274,29 @@ async function boot() {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.state === 'playing') game.pauseRun();
+    if (document.hidden && (game.state === 'racing' || game.state === 'grid')) game.pauseRace();
   });
 
   function resize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    world.setSize(w, h);
     ui._syncTouch?.();
   }
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => window.setTimeout(resize, 140));
   resize();
 
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (game.state === 'racing' || game.state === 'grid') game.pauseRace();
+  });
+
   /* ----------------------------- main loop ----------------------------- */
 
   let last = performance.now();
   let elapsed = 0;
-  let revealed = false;
-
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-    if (game.state === 'playing') game.pauseRun();
-  });
-  canvas.addEventListener('webglcontextrestored', () => {
-    last = performance.now();
-  });
+  let cameraQueued = false;
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -244,40 +304,40 @@ async function boot() {
     let dt = (now - last) / 1000;
     last = now;
     if (!Number.isFinite(dt) || dt < 0) dt = 0;
-    dt = Math.min(dt, 0.05); // avoid giant catch-up steps after a hidden tab
+    dt = Math.min(dt, 0.05);
     elapsed += dt;
 
-    // Enter starts / resumes when no button has keyboard focus.
+    // Enter starts races / resumes; V cycles the race camera.
     if (input.consumeConfirm()) {
       if (game.state === 'menu') {
-        if (ui.howOpen) {
-          audio.play('back');
-          ui.closeHow();
-        } else {
-          beginRide();
+        if (ui.howOpen) ui.closeHow();
+        else {
+          audio.unlock();
+          game.startRace();
         }
       } else if (game.state === 'over') {
-        beginRide();
+        game.startRace();
       } else if (game.state === 'paused') {
         audio.unlock();
-        game.resumeRun();
+        game.resumeRace();
       }
+    }
+    if (input.consumeCamera?.() && (game.state === 'racing' || game.state === 'grid')) {
+      const label = game.selectCamera();
+      ui.popup(label, '', 'teal', true);
     }
 
     game.update(dt, elapsed);
-    audio.update();
-    renderer.render(scene, camera);
-
-    if (!revealed) {
-      revealed = true;
-      game.enterMenu();
-      document.body.classList.add('is-ready');
-    }
+    world.render();
   }
 
-  requestAnimationFrame(frame);
+  /* ----------------------------- go ----------------------------- */
 
-  /* ----------------------------- offline support ----------------------------- */
+  ui.setSound(save.sound);
+  applyQuality(quality);
+  refreshGarage();
+  game.enterMenu();
+  requestAnimationFrame(frame);
 
   if ('serviceWorker' in navigator) {
     const local = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
@@ -293,5 +353,5 @@ async function boot() {
 
 boot().catch((error) => {
   console.error(error);
-  showFatal('Something went wrong while warming up the trail. Reload the page to try again.');
+  showFatal('Something went wrong while rolling the bike out of the garage. Reload the page to try again.');
 });

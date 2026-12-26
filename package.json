@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "RIDGELINE — a procedural 3D downhill bike game for the browser.",
+  "description": "RIDGELINE GP — a photoreal 3D motorcycle racing game (BMW S1000RR at the Circuito de Jerez) for the browser.",
   "scripts": {
     "start": "python3 server.py",
     "test": "node --test tests/*.test.mjs"

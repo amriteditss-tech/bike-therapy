@@ -1,15 +1,15 @@
 {
-  "name": "RIDGELINE — 3D Downhill Bike Game",
-  "short_name": "RIDGELINE",
-  "description": "A fast, free 3D downhill mountain bike game. Carve a golden-hour trail, launch kickers, land backflips and beat the clock.",
+  "name": "RIDGELINE GP — 3D Motorcycle Racing",
+  "short_name": "RIDGELINE GP",
+  "description": "A photoreal 3D motorcycle racing game. Ride a BMW S1000RR around the Circuito de Jerez with manual gears, clutch and simulation-grade physics.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "fullscreen", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#0c2426",
-  "theme_color": "#122c2d",
+  "background_color": "#0c1a24",
+  "theme_color": "#0c1a24",
   "categories": ["games", "sports"],
   "icons": [
     {

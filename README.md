@@ -1,161 +1,126 @@
-# RIDGELINE — 3D Downhill Bike Game
+# RIDGELINE GP — 3D Motorcycle Racing · Circuito de Jerez
 
-A fast, free, golden-hour 3D downhill mountain-bike game that runs entirely in your browser.
-Carve a procedurally generated ridge, launch off kickers, spin 360s and backflips, grab golden
-rings, blast through checkpoint gates and beat the clock. Keyboard or touch. No installs, no
-accounts, no build step, no third-party CDN.
+Ride a **BMW S1000RR** around a photoreal **Circuito de Jerez – Ángel Nieto** in
+your browser. Manual clutch, six-speed quickshifter, rev-matching, race-splits
+timing, PBR clearcoat paint, heat-blued exhausts, glowing brake discs — all
+built with Three.js and zero runtime dependencies beyond the vendored library.
 
-![RIDGELINE icon](icons/icon-512.png)
+**Play:** <https://amriteditss-tech.github.io/bike-therapy/>
 
-## Play
+## Features
 
-Once GitHub Pages is enabled for this repository, the game is live at:
+### Graphics
+- **Photoreal PBR**: every material on the ingested models is upgraded at
+  runtime to `MeshPhysicalMaterial` — clearcoat lacquer over the M-livery
+  paint, anisotropic brushed-metal fork stanchions, physical `transmission`
+  glass windscreen (Ultra/High tiers), micro-roughness rubber.
+- **Custom GLSL**: a procedural heat-bluing/titanium-temper shader on the
+  exhaust driven by live engine temperature + RPM, and a brake-disc thermal
+  glow that shifts the rotors from cold steel to cherry orange under braking.
+- **IBL + shadows**: `THREE.Sky` (Preetham atmospheric model) rendered through
+  `PMREMGenerator` for image-based lighting, a tight-frustum PCF-soft sun that
+  follows the bike, `FogExp2` for Andalusian haze.
+- **Post-processing** (`EffectComposer`): ACES tone mapping, quality-tiered
+  `SSAO`, selective `UnrealBloom` for lights/rotors/backfire, plus a custom
+  grade pass combining chromatic aberration, vignette and speed-driven radial
+  blur.
+- **Asphalt detail**: 16× anisotropic filtering across every road texture and a
+  multi-scale procedural grain bump map on the racing surface.
 
-```
-https://amriteditss-tech.github.io/bike-therapy/
-```
+### Simulation
+- **Fixed-timestep physics** (120 Hz) decoupled from `requestAnimationFrame`,
+  quaternion orientation math.
+- **Motorcycle dynamics**: Pacejka Magic-Formula tyre grip with combined-grip
+  (friction-circle) limits, lean-driven cornering (`v²/g` yaw rate), rake-angled
+  steering geometry, longitudinal load transfer, brake dive / acceleration squat
+  through damped fork + swingarm travel, aero drag with tuck, track-limits
+  barriers, low-side detection when grip runs out.
+- **Drivetrain**: torque-curve inline-four, friction-zone clutch (auto launch
+  assist, or hold the lever and do it yourself), six-speed sequential box with
+  quickshifter ignition cut, auto-blip downshifts, over-rev protection, rev
+  limiter, engine braking, stall + kill switch, backfire pops on throttle snaps.
+- **Race timing**: configurable 1/3/5-lap races with live lap/sector splits,
+  personal bests persisted in `localStorage`.
 
-Or play locally (see below). The game is a static site, so any static host works (GitHub Pages,
-Netlify, Cloudflare Pages, a USB stick on a local server…).
+### Ride
+- **Controls**: keyboard (W/S/A/D, E/Q shift, C clutch, X kill, R reset, V
+  camera), multitouch buttons, gamepad (triggers + stick + face buttons).
+- **Garage**: 3D turntable studio with three lighting rigs, livery / setup
+  (Race · Wet · Top Speed) / race-distance / graphics-quality selectors.
+- **Audio**: 100% procedural Web Audio — stacked-sawtooth engine synth at the
+  true firing frequency, filtered intake rasp, waveshaper growl, wind noise,
+  scheduled backfire crackle, sector/lap chimes. No samples downloaded.
+- **Rider**: procedural leathered rider with speed-driven tuck and lean-driven
+  hang-off + knee-out, hands locked to the grips.
 
 ## Controls
 
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| Steer / carve | `A` `D` or `←` `→` | ◀ ▶ |
-| Pedal harder | `W` or `↑` | auto-pedal |
-| Brake | `S` or `↓` | BRAKE |
-| Jump / hop | `Space` | JUMP |
-| Nitro boost (hold) | `Shift` | BOOST |
-| Air spin (hold) | `A` / `D` or `←` / `→` | ◀ ▶ |
-| Backflip (hold) | `W` / `↑` or `F` | FLIP |
-| Frontflip (hold) | `S` / `↓` | BRAKE |
-| Pause / resume | `Esc` or `P` | pause button |
-| Mute / unmute | `M` | sound button |
-| Start / confirm | `Enter` | tap a button |
+| Action | Keyboard | Touch | Gamepad |
+| --- | --- | --- | --- |
+| Throttle / Brake | `W` `S` or arrows | THROTTLE / BRAKE | RT / LT |
+| Steer / lean | `A` `D` | ◀ ▶ | left stick |
+| Shift up / down | `E` / `Q` | ▲ / ▼ | A / B |
+| Clutch (hold) | `C` | CLUTCH | — |
+| Kill switch | `X` | KILL | Y |
+| Reset bike | `R` | RESET | X |
+| Camera | `V` | — | — |
+| Pause | `Esc` / `P` | ⏸ | — |
 
-On touch screens the bike pedals automatically unless you hold BRAKE, so there is no throttle
-button on a phone. Auto-pedal never triggers air tricks — hold FLIP to backflip.
+## Asset pipeline
 
-## How to play
-
-- **The clock starts at 55 seconds.** The run ends when it reaches zero.
-- **Gates** every 260 m add **+13 seconds**, **+300 × multiplier** points and +12 nitro.
-- **Golden rings** give **+50 × multiplier** points, +7 nitro and one combo step.
-- **Orange flags** mark kickers. Hit the ramp near the centre at speed (nitro helps) and the lip
-  launches you automatically. Tapping JUMP on a ramp gives an extra pop.
-- **Tricks** are scored on a clean landing:
-  - 360 spin — 320 pts
-  - Backflip or frontflip — 650 pts
-  - Spin + flip in one jump — 1,220 pts plus the trick gets a combo name like `BACKFLIP 360`
-  - Big air (over ~1 second of hang time) — 120 pts
-- **Combos:** every ring, trick, big air and gate adds one to the combo counter. The multiplier is
-  `1 + floor(combo / 3)`, capped at **x5**. Crash and the combo (and multiplier) resets.
-- **Landing:** let go of the trick inputs before touchdown and the rider auto-levels toward the
-  nearest full rotation. Land while still mid-spin and you wipe out.
-- **Crashes:** hitting a rock, log or stump (or landing sideways) costs **−3 seconds**, plays a
-  short tumble and puts you back on the trail a few metres uphill with brief invulnerability.
-- **Distance** scores `0.8 × multiplier` per metre, continuously.
-- **Nitro** drains while held (31 m/s top speed vs 23.5 pedalling / 17.5 coasting / 5.5 braking).
-  Refill it with rings, tricks and gates.
-
-Your best score, longest ride and run count are saved in `localStorage`.
-
-## Run it locally
-
-Everything is static files. Any web server works — the project ships with a tiny Python
-standard-library server that sets the right MIME types and no-cache headers for development.
+All 3D models are ingested from the local model library by
+[`tools/ingest_models.py`](tools/ingest_models.py):
 
 ```bash
-# Python 3.9+ (no pip packages needed)
-python3 server.py                 # http://localhost:8000 and opens your browser
-python3 server.py --port 9000     # different port
-python3 server.py --no-open       # don't launch a browser
-python3 server.py --host 0.0.0.0  # let phones on the same Wi-Fi connect
+python3 tools/ingest_models.py scan                 # catalog the model library
+python3 tools/ingest_models.py ingest --only bike,jerez,traffic
 ```
 
-Or with the included npm script (npm is only a shortcut here; there are no dependencies):
+The pipeline centres and grounds pivots, normalises scale to metres, resizes
+textures (≤1024 px), welds and Draco-compresses geometry, extracts the Jerez
+centerline from the road-mesh boundary loops, and writes the
+`vehicles.json` manifest (dimensions, rig hints, material groups, physics
+parameters, liveries, garage setups) that the game's `ModelRig` consumes.
+
+Shipped assets (after optimisation):
+
+| Asset | Source | Shipped | Triangles |
+| --- | --- | --- | --- |
+| BMW S1000RR 2019 | `model.zip` → 47.6 MB GLB | **5.9 MB** Draco GLB | 272k |
+| Circuito de Jerez | 77.1 MB GLB | **5.4 MB** Draco GLB | 179k |
+
+## Development
 
 ```bash
-npm start
+npm test          # 51 Node tests: track math, physics, rig, input, game
+npm start         # local static server (python3 server.py)
 ```
 
-> Opening `index.html` directly via `file://` will not work because browsers block ES modules and
-> WebGL texture loads on `file://`. Use the local server or a hosted URL.
+No bundler, no npm install for the app itself: Three.js r160 is vendored in
+`vendor/` and mapped through an import map; addons (GLTFLoader, DRACOLoader,
+Sky, EffectComposer suite) are vendored in `vendor/addons/`, and the Draco
+decoder in `vendor/draco/`.
 
-Requirements: a modern browser with WebGL and ES modules (Chrome, Edge, Firefox, Safari).
+### Quality tiers
+- **Ultra** — SSAO, bloom, transmission glass, 2048² shadows, DPR ≤ 2.
+- **High** — bloom + transmission glass, no SSAO (default on capable devices).
+- **Balanced** — no post passes, 1024² shadows, DPR 1.
 
-## Tests
+The tier is auto-detected on first load and switchable live in the garage.
 
-The logic is tested headlessly with Node's built-in test runner (no npm installs, no browser, no
-Playwright). The simulation tests build the real Three.js world in Node with a tiny DOM stub.
+### Testing
+`node --test` covers the Jerez centerline math (geometry, projection,
+curvature, sectors), the full motorcycle simulation (launch, limiter, clutch,
+quickshift/blip, braking g, barriers, lap/sector timing — including a complete
+bot-driven Jerez lap), the ModelRig (material kinds, wheel/steering/fork/
+swingarm pivots, disc glow, livery tint), the input layer and the Game state
+machine end-to-end (grid → racing → results with a real race).
 
-```bash
-npm test
-# or: node --test tests/*.test.mjs
-```
+## Limitations
+- WebGL rendering is validated structurally (module graph, shaders compile at
+  load time on device) — the automated test environment has no GPU.
+- The AI traffic/trackside instancing hooks are prepared in `vehicles.json`
+  (`traffic` targets) but traffic cars are not enabled in gameplay yet.
 
-What is covered:
-
-- `tests/track.test.mjs` — trail curve, kicker shape, terrain blending, deterministic chunk layout,
-  gate/kicker placement, collision helpers, trick rotation math.
-- `tests/game.test.mjs` — boot/menu/start flow, HUD values, timer and results, kicker launches,
-  backflips, 360s, mixed tricks, big air, sloppy-landing crashes, obstacle crashes and respawn,
-  gates, rings, pause/resume, speed/boost tuning, chunk streaming, and a 150-second random-input
-  fuzz run that checks for NaN, sunk riders and broken invariants.
-- `tests/input.test.mjs` — keyboard mapping, edge-triggered jump/confirm, focused-button rules,
-  multitouch buttons and the touch auto-pedal guard.
-
-## Project layout
-
-```
-Bikegame/
-├── index.html                  Markup: canvas, HUD, overlays, touch controls, import map
-├── css/style.css               All styling (glass HUD, screens, responsive/touch layouts)
-├── js/
-│   ├── main.js                 Boot: renderer, scene, save data, input glue, main loop, PWA
-│   ├── game.js                 Run state machine, physics, tricks, scoring, camera
-│   ├── world.js                Procedural scenery: sky, mountains, terrain, props, rings, gates
-│   ├── rider.js                Low-poly bike + rider model and animation
-│   ├── track.js                Trail math, kicker/terrain functions, chunk layouts, collisions
-│   ├── input.js                Keyboard + multitouch controls
-│   ├── audio.js                Procedural Web Audio music, engine and sound effects
-│   ├── particles.js            Pooled particle system (dust, sparks, confetti)
-│   └── ui.js                   DOM overlay controller
-├── vendor/three.module.min.js  Three.js r160 (MIT), vendored so the game works offline
-├── fonts/                      Bungee + Outfit (SIL OFL) and their licence files
-├── icons/                      App icons (SVG + PNG, generated by tools/make_icons.py)
-├── tools/make_icons.py         Pure-stdlib PNG icon generator
-├── server.py                   Local dev server (Python standard library only)
-├── sw.js                       Service worker for offline play
-├── manifest.webmanifest        PWA manifest
-├── tests/                      Node test runner suites + headless harness
-└── .github/workflows/pages.yml GitHub Actions workflow that tests and deploys to Pages
-```
-
-## Deploying to GitHub Pages
-
-The workflow in `.github/workflows/pages.yml` runs the tests and publishes the repository root
-whenever you push to `main`. In the repository settings, set **Pages → Build and deployment →
-Source** to **GitHub Actions** once. See the Termux guide for the full copy-paste walkthrough.
-
-## Tech notes
-
-- **No bundler, no npm packages.** ES modules load directly in the browser; an import map maps
-  `three` to the vendored file. Node is only used for the test runner.
-- **Procedural everything.** The trail, terrain ribbon, trees, rocks, gates and sky are generated
-  in code; the only image assets are the four app icons. Textures and gate banners are painted to
-  canvas at runtime. Sound effects and music are synthesised with the Web Audio API.
-- **Chunk streaming.** The ridge is endless. Scenery is built in 90 m chunks a few chunks ahead of
-  the rider and disposed behind, so memory stays flat no matter how far you ride.
-- **PWA.** `manifest.webmanifest` + `sw.js` let you install the game and play offline after the
-  first visit (service workers require HTTPS or localhost).
-
-## Credits & licences
-
-- Game code and artwork: MIT (see [LICENSE](LICENSE)).
-- [Three.js](https://threejs.org/) r160 — MIT.
-- [Bungee](https://fonts.google.com/specimen/Bungee) — SIL Open Font License 1.1 (`fonts/OFL-Bungee.txt`).
-- [Outfit](https://fonts.google.com/specimen/Outfit) — SIL Open Font License 1.1 (`fonts/OFL-Outfit.txt`).
-
-Ride hard. Land clean.
+## License
+See [LICENSE](LICENSE).

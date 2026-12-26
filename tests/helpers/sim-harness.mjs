@@ -1,7 +1,6 @@
 /**
- * Headless test harness: builds the real World / Rider / Game in Node by stubbing
- * only the browser bits they touch (2D canvas for textures and particles).
- * No browser, no WebGL and no extra packages are needed.
+ * Headless test harness: builds the real modules in Node by stubbing only the
+ * browser bits they touch. No browser, no WebGL and no extra packages needed.
  */
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,8 +36,8 @@ function makeContext2D() {
   });
 }
 
-function makeCanvas(width = 300, height = 150) {
-  const canvas = {
+export function makeCanvas(width = 300, height = 150) {
+  return {
     width,
     height,
     style: {},
@@ -47,7 +46,6 @@ function makeCanvas(width = 300, height = 150) {
     removeEventListener() {},
     toDataURL: () => 'data:image/png;base64,',
   };
-  return canvas;
 }
 
 export function installDomStubs() {
@@ -64,10 +62,13 @@ export function installDomStubs() {
         style: {},
         dataset: {},
         children: [],
-        classList: { add() {}, remove() {}, toggle() {} },
+        classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
         setAttribute() {},
         appendChild() {},
+        append() {},
         addEventListener() {},
+        replaceChildren() {},
+        remove() {},
       };
     },
     createElementNS(_ns, tag) {
@@ -83,6 +84,7 @@ export function installDomStubs() {
     removeEventListener(type, fn) {
       listeners.get(type)?.delete(fn);
     },
+    body: { dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
   };
   globalThis.document = fakeDocument;
   if (!globalThis.self) globalThis.self = globalThis;
@@ -100,31 +102,39 @@ export async function loadGameModules() {
   const dir = mkdtempSync(join(tmpdir(), 'ridgeline-test-'));
   cpSync(join(ROOT, 'js'), join(dir, 'js'), { recursive: true });
   cpSync(join(ROOT, 'vendor', 'three.module.min.js'), join(dir, 'three.module.min.js'));
+  const threeURL = pathToFileURL(join(dir, 'three.module.min.js')).href;
   for (const file of readdirSync(join(dir, 'js'))) {
     if (!file.endsWith('.js')) continue;
     const path = join(dir, 'js', file);
-    const src = readFileSync(path, 'utf8').replace(/from 'three'/g, "from '../three.module.min.js'");
+    const src = readFileSync(path, 'utf8').replace(/from 'three'/g, `from '${threeURL}'`);
     writeFileSync(path, src);
   }
 
   const url = (name) => pathToFileURL(join(dir, 'js', name)).href;
-  const [THREE, track, world, rider, particles, game] = await Promise.all([
-    import(pathToFileURL(join(dir, 'three.module.min.js')).href),
+  const [THREE, track, moto, game, rig, input, particles] = await Promise.all([
+    import(threeURL),
     import(url('track.js')),
-    import(url('world.js')),
-    import(url('rider.js')),
-    import(url('particles.js')),
+    import(url('moto.js')),
     import(url('game.js')),
+    import(url('ModelRig.js')),
+    import(url('input.js')),
+    import(url('particles.js')),
   ]);
+
+  const jerezData = JSON.parse(readFileSync(join(ROOT, 'assets', 'data', 'jerez.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(join(ROOT, 'vehicles.json'), 'utf8'));
 
   return {
     dir,
     THREE,
     track,
+    moto,
     game,
-    world,
-    rider,
+    rig,
+    input,
     particles,
+    jerezData,
+    manifest,
     cleanup() {
       rmSync(dir, { recursive: true, force: true });
     },
@@ -133,59 +143,56 @@ export async function loadGameModules() {
 
 /* ----------------------------- mock collaborators ----------------------------- */
 
+/** Mirrors the real Input API the Game consumes. */
 export class MockInput {
   constructor() {
-    this.left = false;
-    this.right = false;
+    this.steer = 0;
     this.throttle = false;
     this.brake = false;
-    this.boost = false;
-    this.flip = false;
-    this.touchMode = false;
-    this.jumpQueued = false;
-    this.confirmQueued = false;
-    this.jumpsConsumed = 0;
+    this.clutch = false;
+    this._edges = { shiftUp: false, shiftDown: false, reset: false, kill: false, camera: false };
+    this._confirm = false;
     this.resets = 0;
   }
 
-  pressJump() {
-    this.jumpQueued = true;
-  }
+  pressShiftUp() { this._edges.shiftUp = true; }
+  pressShiftDown() { this._edges.shiftDown = true; }
+  pressReset() { this._edges.reset = true; }
+  pressKill() { this._edges.kill = true; }
+  pressCamera() { this._edges.camera = true; }
+  pressConfirm() { this._confirm = true; }
 
-  consumeJump() {
-    if (!this.jumpQueued) return false;
-    this.jumpQueued = false;
-    this.jumpsConsumed += 1;
-    return true;
-  }
+  pollEdges() {}
 
+  consumeShiftUp() { return this._consume('shiftUp'); }
+  consumeShiftDown() { return this._consume('shiftDown'); }
+  consumeReset() { return this._consume('reset'); }
+  consumeKill() { return this._consume('kill'); }
+  consumeCamera() { return this._consume('camera'); }
   consumeConfirm() {
-    if (!this.confirmQueued) return false;
-    this.confirmQueued = false;
+    if (!this._confirm) return false;
+    this._confirm = false;
     return true;
   }
 
-  /**
-   * Mirrors Input#manualThrottle: normally the same as `throttle`, but a test
-   * can set it to `false` to mimic a phone's auto-pedal while airborne.
-   */
-  get manualThrottle() {
-    return this._manualThrottle ?? this.throttle;
-  }
-
-  set manualThrottle(value) {
-    this._manualThrottle = value;
+  _consume(name) {
+    if (!this._edges[name]) return false;
+    this._edges[name] = false;
+    return true;
   }
 
   resetEdges() {
-    this.jumpQueued = false;
-    this.confirmQueued = false;
-    this.resets += 1;
+    for (const k of Object.keys(this._edges)) this._edges[k] = false;
+    this._confirm = false;
   }
 
   releaseAll() {
-    this.left = this.right = this.throttle = this.brake = this.boost = this.flip = false;
-    this._manualThrottle = undefined;
+    this.steer = 0;
+    this.throttle = false;
+    this.brake = false;
+    this.clutch = false;
+    this.resetEdges();
+    this.resets += 1;
   }
 
   setPlayingGuard() {}
@@ -194,32 +201,18 @@ export class MockInput {
 export class MockAudio {
   constructor() {
     this.plays = [];
-    this.ducks = [];
+    this.backfires = [];
     this.enabled = true;
     this.unlocked = 0;
+    this.engineFrames = 0;
   }
 
-  unlock() {
-    this.unlocked += 1;
-  }
-
-  play(name) {
-    this.plays.push(name);
-  }
-
-  count(name) {
-    return this.plays.filter((p) => p === name).length;
-  }
-
-  setEnabled(enabled) {
-    this.enabled = enabled;
-  }
-
-  setDuck(level) {
-    this.ducks.push(level);
-  }
-
-  update() {}
+  unlock() { this.unlocked += 1; }
+  play(name) { this.plays.push(name); }
+  count(name) { return this.plays.filter((p) => p === name).length; }
+  backfire(strength) { this.backfires.push(strength); }
+  setEnabled(enabled) { this.enabled = enabled; }
+  updateEngine() { this.engineFrames += 1; }
 }
 
 export class MockUI {
@@ -231,18 +224,18 @@ export class MockUI {
     this.popups = [];
     this.banners = [];
     this.summary = null;
-    this.air = false;
     this.best = null;
     this.banner = null;
+    this.pauseStats = null;
+    this.minimapContext = null;
+    this.garage = null;
   }
 
-  setState(state) {
-    this.state = state;
-  }
+  setState(state) { this.state = state; }
 
-  updateBest(best) {
-    this.best = best;
-  }
+  buildGarage(garage) { this.garage = garage; }
+
+  updateBest(best) { this.best = best; }
 
   setSound() {}
 
@@ -258,67 +251,80 @@ export class MockUI {
     this.hudFrames += 1;
   }
 
-  setAir(air) {
-    this.air = air;
-  }
-
-  updatePauseStats(stats) {
-    this.pauseStats = stats;
-  }
+  updatePauseStats(stats) { this.pauseStats = stats; }
 
   showBanner(eyebrow, title, sub, tone, duration) {
     this.banner = { eyebrow, title, sub, tone, duration };
     this.banners.push(this.banner);
   }
 
-  hideBanner() {
-    this.banner = null;
-  }
+  hideBanner() { this.banner = null; }
 
   popup(title, sub, tone, small) {
     this.popups.push({ title, sub, tone, small: Boolean(small) });
   }
 
-  clearPopups() {
-    this.popups.length = 0;
-  }
+  clearPopups() { this.popups.length = 0; }
 
-  showSummary(summary) {
-    this.summary = summary;
-  }
+  showSummary(summary) { this.summary = summary; }
 
-  openHow() {
-    this.howOpen = true;
-  }
-
-  closeHow() {
-    this.howOpen = false;
-  }
+  openHow() { this.howOpen = true; }
+  closeHow() { this.howOpen = false; }
 }
 
 /**
- * Builds a complete Game wired to mock input/audio/UI and a real Three.js scene.
+ * Minimal world stand-in: the Game only needs the track and mode switching.
  */
-export function createGame(modules, { aspect = 1.6 } = {}) {
-  const { THREE: THREE_NS, game: gameModule } = modules;
-  const scene = new THREE_NS.Scene();
-  const camera = new THREE_NS.PerspectiveCamera(63, aspect, 0.1, 1500);
+export function makeMockWorld(track) {
+  const calls = { garageMode: [], liveries: [], updates: 0 };
+  return {
+    track,
+    calls,
+    setGarageMode(on) { calls.garageMode.push(Boolean(on)); },
+    setLivery(l) { calls.liveries.push(l?.id ?? null); },
+    setQuality() {},
+    update() { calls.updates += 1; },
+    render() {},
+    drawMinimap() {},
+  };
+}
+
+/** Builds a Game wired to mocks, a fake world and the real JerezTrack. */
+export function createGame(modules, { aspect = 1.6, laps = 1, countdown = 0.05 } = {}) {
+  const { THREE: THREE_NS, game: gameModule, jerezData, manifest } = modules;
+  const { JerezTrack } = modules.track;
+  const track = new JerezTrack(jerezData);
+  const camera = new THREE_NS.PerspectiveCamera(58, aspect, 0.1, 2000);
   const input = new MockInput();
   const audio = new MockAudio();
   const ui = new MockUI();
+  const world = makeMockWorld(track);
   const endings = [];
   const clock = { elapsed: 0 };
 
-  const game = new gameModule.Game({ scene, camera, input, audio, ui, reducedMotion: false });
-  game.onRunEnd = (summary) => endings.push(summary);
-
-  return {
-    game,
-    scene,
+  manifest.garage = manifest.garage || { setups: [] };
+  const game = new gameModule.Game({
     camera,
     input,
     audio,
     ui,
+    world,
+    manifest,
+    save: { bestLap: 100 },
+    reducedMotion: false,
+  });
+  game.selection.laps = laps;
+  game._countdownOverride = countdown;
+  game.onRunEnd = (summary) => endings.push(summary);
+
+  return {
+    game,
+    track,
+    camera,
+    input,
+    audio,
+    ui,
+    world,
     endings,
     clock,
     /** Advance the game by n frames at 60 fps. */

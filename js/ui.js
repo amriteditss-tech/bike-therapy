@@ -1,12 +1,14 @@
 /**
- * DOM overlay controller: start screen, HUD, pause/results, popups and how-to.
- * Keeps all DOM lookups in one place so the game loop only deals with plain data.
+ * DOM overlay controller: garage menu, race HUD, pause/results, popups, how-to.
+ * Keeps all DOM lookups in one place so the game loop only deals with data.
  */
-const TIMER_CIRCUMFERENCE = 2 * Math.PI * 43;
 const $ = (id) => document.getElementById(id);
 
-function padScore(n) {
-  return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(6, '0');
+function fmtLap(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '--:--.---';
+  const ms = Math.round(seconds * 1000);
+  const s = Math.floor(ms / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 }
 
 export class GameUI {
@@ -17,63 +19,80 @@ export class GameUI {
     this.howOpen = false;
     this._lastFocus = null;
     this._popupTimers = new Set();
+    this._countdownTimer = 0;
 
     this.el = {
       loading: $('screen-loading'),
+      loadingLabel: $('loading-label'),
+      loadingFill: $('loading-fill'),
       start: $('screen-start'),
       how: $('screen-how'),
       pause: $('screen-pause'),
       over: $('screen-over'),
       hud: $('hud'),
-      canvas: $('game-canvas'),
       banner: $('center-banner'),
       bannerEyebrow: $('banner-eyebrow'),
       bannerTitle: $('banner-title'),
       bannerSub: $('banner-sub'),
       popups: $('popups'),
-      score: $('score'),
-      distance: $('distance'),
+      countdown: $('countdown'),
+      // HUD
       speed: $('speed'),
-      time: $('time'),
-      timerWrap: $('timer-wrap'),
-      timerRing: $('timer-ring'),
-      gateFill: $('gate-fill'),
-      gateRemaining: $('gate-remaining'),
-      boostWrap: document.querySelector('.boost-wrap'),
-      boostFill: $('boost-fill'),
-      boostValue: $('boost-value'),
-      combo: $('combo'),
-      comboLabel: $('combo-label'),
-      comboMult: $('combo-mult'),
-      stateChip: $('state-chip'),
-      bestScoreHud: $('best-score'),
-      bestScoreMenu: $('best-score-menu'),
-      bestDistanceMenu: $('best-distance-menu'),
-      runsMenu: $('runs-menu'),
-      pauseScore: $('pause-score'),
-      pauseDistance: $('pause-distance'),
-      pauseGates: $('pause-gates'),
-      soundBtn: $('sound-btn'),
-      pauseBtn: $('pause-btn'),
-      resultEyebrow: $('result-eyebrow'),
+      gear: $('gear'),
+      rpmFill: $('rpm-fill'),
+      rpmShiftLights: $('shift-lights'),
+      throttleFill: $('throttle-fill'),
+      brakeFill: $('brake-fill'),
+      leanNeedle: $('lean-needle'),
+      lapLabel: $('lap-label'),
+      lapTime: $('lap-time'),
+      lastLap: $('last-lap'),
+      bestLapHud: $('best-lap-hud'),
+      sectorTimes: [$('sector-1'), $('sector-2'), $('sector-3')],
+      raceTime: $('race-time'),
+      lapProgressBar: $('lap-progress-fill'),
+      tcLed: $('tc-led'),
+      absLed: $('abs-led'),
+      limiterLed: $('limiter-led'),
+      engineLed: $('engine-led'),
+      offTrackChip: $('offtrack-chip'),
+      crashChip: $('crash-chip'),
+      stallChip: $('stall-chip'),
+      cameraLabel: $('camera-label'),
+      minimap: $('minimap'),
+      // garage
+      bikeName: $('bike-name'),
+      bikeSubtitle: $('bike-subtitle'),
+      liveryList: $('livery-list'),
+      setupList: $('setup-list'),
+      lapsList: $('laps-list'),
+      qualityList: $('quality-list'),
+      trackName: $('track-name'),
+      // pause / results
+      pauseLap: $('pause-lap'),
+      pauseTime: $('pause-time'),
+      pauseBest: $('pause-best'),
       resultTitle: $('result-title'),
       newBest: $('new-best-badge'),
-      resultScore: $('result-score'),
-      resultDistance: $('result-distance'),
-      resultGates: $('result-gates'),
-      resultTokens: $('result-tokens'),
-      resultSpeed: $('result-speed'),
-      resultCombo: $('result-combo'),
+      resultTotal: $('result-total'),
+      resultBestLap: $('result-best-lap'),
+      resultTopSpeed: $('result-top-speed'),
       resultCrashes: $('result-crashes'),
-      resultTrick: $('result-trick'),
-      againBtn: $('again-btn'),
+      resultLaps: $('result-laps'),
+      resultBike: $('result-bike'),
+      soundBtn: $('sound-btn'),
+      pauseBtn: $('pause-btn'),
       startBtn: $('start-btn'),
       resumeBtn: $('resume-btn'),
-      closeHow: $('how-close'),
+      againBtn: $('again-btn'),
     };
 
+    this._minimapCtx = this.el.minimap?.getContext?.('2d') || null;
     this._bind();
-    this.setTone('');
+  }
+
+  get minimapContext() {
+    return this._minimapCtx;
   }
 
   _bind() {
@@ -85,7 +104,6 @@ export class GameUI {
         fn(e);
       });
     };
-
     click(this.el.startBtn, () => this.handlers.onStart?.());
     click($('how-btn'), () => this.openHow());
     click($('how-close'), () => this.closeHow());
@@ -98,15 +116,12 @@ export class GameUI {
     click(this.el.pauseBtn, () => this.handlers.onPauseToggle?.());
     click(this.el.soundBtn, () => this.handlers.onSoundToggle?.());
 
-    // Stop Space/Enter from activating a button twice through the input layer.
     for (const btn of document.querySelectorAll('button')) {
       btn.addEventListener('keydown', (e) => {
         if (e.code === 'Space' || e.code === 'Enter') e.stopPropagation();
       });
     }
-
-    // Clicking the dim backdrop of the how-to sheet closes it.
-    this.el.how.addEventListener('pointerdown', (e) => {
+    this.el.how?.addEventListener('pointerdown', (e) => {
       if (e.target === this.el.how) this.closeHow();
     });
   }
@@ -126,14 +141,8 @@ export class GameUI {
     show(this.el.pause, state === 'paused');
     show(this.el.over, state === 'over');
     if (state !== 'menu') this.closeHow(false);
-    this.el.hud.setAttribute('aria-hidden', state === 'playing' || state === 'paused' ? 'false' : 'true');
+    this.el.hud?.setAttribute('aria-hidden', state === 'racing' || state === 'paused' || state === 'grid' ? 'false' : 'true');
     this._syncTouch();
-
-    // Move focus for keyboard/screen-reader users without leaving hidden buttons focused.
-    if (state === 'playing' || state === 'loading' || state === 'menu' || state === 'over') {
-      const active = document.activeElement;
-      if (state === 'playing' && active instanceof HTMLElement) active.blur();
-    }
     if (state === 'paused') {
       window.setTimeout(() => this.el.resumeBtn?.focus({ preventScroll: true }), 80);
     } else if (state === 'over') {
@@ -151,166 +160,280 @@ export class GameUI {
     document.body.classList.toggle('show-touch', Boolean(coarse || narrow));
   }
 
+  setLoadingProgress({ frac = 0, label = '' } = {}) {
+    if (this.el.loadingFill) this.el.loadingFill.style.width = `${Math.round(clamp01(frac) * 100)}%`;
+    if (this.el.loadingLabel && label) this.el.loadingLabel.textContent = label.toUpperCase();
+  }
+
   openHow() {
     if (this.state !== 'menu') return;
     this._lastFocus = document.activeElement;
     this.howOpen = true;
     this.el.how.classList.remove('is-hidden');
     this.el.how.setAttribute('aria-hidden', 'false');
-    this.el.closeHow?.focus({ preventScroll: true });
+    this.el.how.querySelector('#how-close')?.focus?.({ preventScroll: true });
   }
 
   closeHow(restoreFocus = true) {
-    if (!this.howOpen && this.el.how.classList.contains('is-hidden')) return;
+    if (!this.howOpen && this.el.how?.classList.contains('is-hidden')) return;
     this.howOpen = false;
-    this.el.how.classList.add('is-hidden');
-    this.el.how.setAttribute('aria-hidden', 'true');
+    this.el.how?.classList.add('is-hidden');
+    this.el.how?.setAttribute('aria-hidden', 'true');
     if (restoreFocus && this._lastFocus instanceof HTMLElement) {
       this._lastFocus.focus?.({ preventScroll: true });
     }
   }
 
-  /* ----------------------------- static labels ----------------------------- */
+  /* ----------------------------- garage ----------------------------- */
 
-  updateBest({ score = 0, distance = 0, runs = 0 } = {}) {
-    this.el.bestScoreHud.textContent = `BEST ${padScore(score)}`;
-    this.el.bestScoreMenu.textContent = padScore(score);
-    this.el.bestDistanceMenu.textContent = Math.floor(distance).toLocaleString('en-US');
-    this.el.runsMenu.textContent = String(Math.floor(runs));
+  buildGarage({ bike, track, garage, selection, quality }) {
+    const b = this.el.bikeName;
+    if (b && bike) {
+      b.textContent = bike.name;
+      this.el.bikeSubtitle.textContent = bike.subtitle || '';
+      this.el.trackName.textContent = `${track.name} · ${(track.lengthM / 1000).toFixed(2)} km`;
+    }
+    this._buildChoiceList(this.el.liveryList, (bike?.liveries || []).map((l) => ({
+      id: l.id,
+      label: l.name,
+      swatch: l.paint,
+    })), selection.liveryIndex, (index) => this.handlers.onSelectLivery?.(index));
+
+    this._buildChoiceList(this.el.setupList, (garage?.setups || []).map((s) => ({
+      id: s.id,
+      label: s.name,
+      hint: s.description,
+    })), (garage?.setups || []).findIndex((s) => s.id === selection.setupId), (index) => {
+      this.handlers.onSelectSetup?.(garage.setups[index].id);
+    });
+
+    const lapsChoices = [
+      { id: '1', label: '1 LAP' },
+      { id: '3', label: '3 LAPS' },
+      { id: '5', label: '5 LAPS' },
+    ];
+    this._buildChoiceList(this.el.lapsList, lapsChoices, lapsChoices.findIndex((l) => Number(l.id) === selection.laps), (index) => {
+      this.handlers.onSelectLaps?.(Number(lapsChoices[index].id));
+    });
+
+    const qualityChoices = [
+      { id: 'balanced', label: 'BALANCED' },
+      { id: 'high', label: 'HIGH' },
+      { id: 'ultra', label: 'ULTRA' },
+    ];
+    this._buildChoiceList(this.el.qualityList, qualityChoices, qualityChoices.findIndex((q) => q.id === quality), (index) => {
+      this.handlers.onSelectQuality?.(qualityChoices[index].id);
+    });
+  }
+
+  _buildChoiceList(container, choices, activeIndex, onPick) {
+    if (!container) return;
+    container.replaceChildren();
+    choices.forEach((choice, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `choice${i === activeIndex ? ' is-active' : ''}`;
+      if (choice.swatch) {
+        const sw = document.createElement('i');
+        sw.className = 'choice-swatch';
+        sw.style.background = choice.swatch;
+        btn.appendChild(sw);
+      }
+      const label = document.createElement('span');
+      label.className = 'choice-label';
+      label.textContent = choice.label;
+      btn.appendChild(label);
+      if (choice.hint) {
+        const hint = document.createElement('small');
+        hint.className = 'choice-hint';
+        hint.textContent = choice.hint;
+        btn.appendChild(hint);
+      }
+      btn.setAttribute('aria-pressed', i === activeIndex ? 'true' : 'false');
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        for (const child of container.children) {
+          child.classList.remove('is-active');
+          child.setAttribute('aria-pressed', 'false');
+        }
+        btn.classList.add('is-active');
+        btn.setAttribute('aria-pressed', 'true');
+        onPick(i);
+      });
+      container.appendChild(btn);
+    });
   }
 
   setSound(enabled) {
     document.body.classList.toggle('sound-off', !enabled);
-    this.el.soundBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-    this.el.soundBtn.setAttribute('aria-label', enabled ? 'Mute sound' : 'Unmute sound');
-    this.el.soundBtn.title = enabled ? 'Mute sound (M)' : 'Unmute sound (M)';
+    this.el.soundBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    this.el.soundBtn?.setAttribute('aria-label', enabled ? 'Mute sound' : 'Unmute sound');
   }
+
+  updateBest({ bestLap = null, races = 0, topSpeed = 0 } = {}) {
+    const text = fmtLap(bestLap);
+    if (this.el.bestLapHud) this.el.bestLapHud.textContent = text;
+    const menuBest = $('best-lap-menu');
+    if (menuBest) menuBest.textContent = text;
+    const racesEl = $('races-menu');
+    if (racesEl) racesEl.textContent = String(Math.floor(races));
+    const speedEl = $('best-speed-menu');
+    if (speedEl) speedEl.textContent = `${Math.round(topSpeed)}`;
+  }
+
+  /* ----------------------------- HUD ----------------------------- */
 
   resetHud() {
     this.last = {};
     this.clearPopups();
     this.hideBanner();
-    this.setAir(false);
-    document.body.dataset.air = 'false';
+    this.hideCountdown();
+    this._setChip(this.el.offTrackChip, false);
+    this._setChip(this.el.crashChip, false);
+    this._setChip(this.el.stallChip, false);
   }
-
-  /* ----------------------------- HUD ----------------------------- */
 
   updateHUD(d) {
     const last = this.last;
 
-    if (d.score !== last.score) {
-      last.score = d.score;
-      this.el.score.textContent = padScore(d.score);
-    }
-    if (d.distance !== last.distance) {
-      last.distance = d.distance;
-      this.el.distance.textContent = String(Math.floor(d.distance));
-    }
     if (d.speedKmh !== last.speedKmh) {
       last.speedKmh = d.speedKmh;
       this.el.speed.textContent = String(Math.round(d.speedKmh));
     }
-
-    // Timer (one decimal below 10 seconds, whole seconds above).
-    const time = Math.max(0, d.time);
-    const timeText = time >= 10 ? String(Math.ceil(time)) : time.toFixed(1);
-    if (timeText !== last.timeText) {
-      last.timeText = timeText;
-      this.el.time.textContent = timeText;
-    }
-    const frac = Math.max(0, Math.min(1, time / 20));
-    const offset = String(TIMER_CIRCUMFERENCE * (1 - frac));
-    if (offset !== last.timeOffset) {
-      last.timeOffset = offset;
-      this.el.timerRing.style.strokeDashoffset = offset;
-    }
-    const timerMode = time <= 8 ? 'danger' : time <= 15 ? 'warning' : 'normal';
-    if (timerMode !== last.timerMode) {
-      last.timerMode = timerMode;
-      this.el.timerWrap.classList.toggle('is-warning', timerMode === 'warning');
-      this.el.timerWrap.classList.toggle('is-danger', timerMode === 'danger');
+    if (d.gear !== last.gear) {
+      last.gear = d.gear;
+      this.el.gear.textContent = d.engineOn === false && d.stalled ? 'N' : String(d.gear);
     }
 
-    // Gate progress.
-    const gp = Math.max(0, Math.min(1, d.gateProgress));
-    const gpText = (gp * 100).toFixed(1);
-    if (gpText !== last.gpText) {
-      last.gpText = gpText;
-      this.el.gateFill.style.width = `${gpText}%`;
-    }
-    const remaining = Math.max(0, Math.ceil(d.gateRemaining));
-    const gateText = `GATE IN ${remaining} m`;
-    if (gateText !== last.gateText) {
-      last.gateText = gateText;
-      this.el.gateRemaining.textContent = gateText;
-    }
-
-    // Nitro.
-    const boost = Math.max(0, Math.min(100, d.boost));
-    const bText = String(Math.round(boost));
-    if (bText !== last.boostText) {
-      last.boostText = bText;
-      this.el.boostFill.style.width = `${boost.toFixed(1)}%`;
-      this.el.boostValue.textContent = `${bText}%`;
-    }
-    const boosting = Boolean(d.boosting);
-    if (boosting !== last.boosting) {
-      last.boosting = boosting;
-      this.el.boostWrap.classList.toggle('is-boosting', boosting);
-    }
-    const empty = boost < 1;
-    if (empty !== last.empty) {
-      last.empty = empty;
-      this.el.boostWrap.classList.toggle('is-empty', empty);
+    // RPM bar + shift lights (flash the last pair at the limiter).
+    const rpmPct = Math.round(Math.min(1, d.rpmNorm ?? 0) * 100);
+    if (rpmPct !== last.rpmPct) {
+      last.rpmPct = rpmPct;
+      this.el.rpmFill.style.width = `${rpmPct}%`;
+      this.el.rpmFill.classList.toggle('is-red', rpmPct > 91);
+      const lights = this.el.rpmShiftLights?.children;
+      if (lights) {
+        const lit = Math.floor((rpmPct / 100) * lights.length);
+        for (let i = 0; i < lights.length; i++) {
+          lights[i].classList.toggle('is-on', i < lit);
+          lights[i].classList.toggle('is-flash', d.revLimiter && i >= lit - 2);
+        }
+      }
     }
 
-    // Combo pill.
-    const showCombo = d.combo >= 2;
-    if (showCombo !== last.showCombo) {
-      last.showCombo = showCombo;
-      this.el.combo.classList.toggle('is-visible', showCombo);
+    // Input bars.
+    const tPct = Math.round((d.throttle ?? 0) * 100);
+    if (tPct !== last.tPct) {
+      last.tPct = tPct;
+      this.el.throttleFill.style.width = `${tPct}%`;
     }
-    if (d.combo !== last.combo) {
-      last.combo = d.combo;
-      this.el.comboLabel.textContent = `COMBO ${d.combo}`;
-    }
-    if (d.mult !== last.mult) {
-      last.mult = d.mult;
-      this.el.comboMult.textContent = `x${d.mult}`;
-    }
-    const hot = d.mult >= 3;
-    if (hot !== last.hot) {
-      last.hot = hot;
-      this.el.combo.classList.toggle('is-hot', hot);
+    const bPct = Math.round((d.brake ?? 0) * 100);
+    if (bPct !== last.bPct) {
+      last.bPct = bPct;
+      this.el.brakeFill.style.width = `${bPct}%`;
     }
 
-    // State chip and airborne hint.
-    const mode = d.mode || 'ride';
-    if (mode !== last.mode) {
-      last.mode = mode;
-      const labels = { ride: 'ON TRAIL', air: 'AIRBORNE', boost: 'BOOSTING', crash: 'WIPEOUT' };
-      this.el.stateChip.dataset.mode = mode;
-      this.el.stateChip.textContent = labels[mode] ?? 'ON TRAIL';
+    // Lap / timing panel.
+    const lapText = `LAP ${d.lap}/${d.laps}`;
+    if (lapText !== last.lapText) {
+      last.lapText = lapText;
+      this.el.lapLabel.textContent = lapText;
     }
-    const air = Boolean(d.air);
-    if (air !== last.air) {
-      last.air = air;
-      this.setAir(air);
+    const lapTime = fmtLap(d.lapTime);
+    if (lapTime !== last.lapTime) {
+      last.lapTime = lapTime;
+      this.el.lapTime.textContent = lapTime;
+    }
+    const lastLap = fmtLap(d.lastLap);
+    if (lastLap !== last.lastLap) {
+      last.lastLap = lastLap;
+      this.el.lastLap.textContent = lastLap;
+    }
+    const bestLap = fmtLap(d.bestLap);
+    if (bestLap !== last.bestLap) {
+      last.bestLap = bestLap;
+      this.el.bestLapHud.textContent = bestLap;
+    }
+    const pct = `${Math.round((d.lapProgress ?? 0) * 100)}%`;
+    if (pct !== last.lapPct) {
+      last.lapPct = pct;
+      this.el.lapProgressBar.style.width = pct;
+    }
+
+    // Sector splits: live split in the current sector, filled ones behind it.
+    const sectorTexts = (d.lastSectorTimes || []).map((t, i) => {
+      if (t != null) return fmtLap(t);
+      if ((d.bestSectors || [])[i] != null) return fmtLap(d.bestSectors[i]);
+      return '--:--.---';
+    });
+    sectorTexts.forEach((txt, i) => {
+      const el = this.el.sectorTimes[i];
+      if (el && el.textContent !== txt) el.textContent = txt;
+      if (el) el.classList.toggle('is-live', i === d.sector && t == null);
+    });
+
+    // Warning LEDs + chips.
+    this._setLed(this.el.tcLed, d.tcActive);
+    this._setLed(this.el.absLed, d.absActive);
+    this._setLed(this.el.limiterLed, d.revLimiter);
+    this._setLed(this.el.engineLed, d.engineOn !== false);
+    this._setChip(this.el.offTrackChip, Boolean(d.offTrack));
+    this._setChip(this.el.crashChip, Boolean(d.crashed));
+    this._setChip(this.el.stallChip, Boolean(d.stalled));
+
+    if (d.camera !== last.camera) {
+      last.camera = d.camera;
+      if (this.el.cameraLabel) this.el.cameraLabel.textContent = d.camera;
+    }
+
+    // Countdown overlay during the grid phase.
+    if (d.phase === 'grid' && d.countdown > 0) {
+      this.showCountdown(Math.ceil(d.countdown));
+    } else if (this._countdownTimer) {
+      this.hideCountdown();
     }
   }
 
-  setAir(air) {
-    document.body.dataset.air = air ? 'true' : 'false';
+  _setLed(el, on) {
+    if (!el) return;
+    const key = el.id;
+    if (this.last[key] === on) return;
+    this.last[key] = on;
+    el.classList.toggle('is-on', Boolean(on));
   }
 
-  updatePauseStats({ score, distance, gates }) {
-    this.el.pauseScore.textContent = padScore(score);
-    this.el.pauseDistance.textContent = `${Math.floor(distance)} m`;
-    this.el.pauseGates.textContent = String(gates);
+  _setChip(el, on) {
+    if (!el) return;
+    const key = el.id;
+    if (this.last[key] === on) return;
+    this.last[key] = on;
+    el.classList.toggle('is-visible', Boolean(on));
   }
 
-  /* ----------------------------- transient feedback ----------------------------- */
+  showCountdown(n) {
+    if (!this.el.countdown) return;
+    const text = String(n);
+    if (this.el.countdown.textContent !== text) {
+      this.el.countdown.textContent = text;
+      this.el.countdown.classList.remove('is-visible');
+      void this.el.countdown.offsetWidth;
+      this.el.countdown.classList.add('is-visible');
+    }
+    this._countdownTimer = 1;
+  }
+
+  hideCountdown() {
+    this._countdownTimer = 0;
+    this.el.countdown?.classList.remove('is-visible');
+  }
+
+  updatePauseStats({ lap, laps, lapTime, bestLap }) {
+    if (this.el.pauseLap) this.el.pauseLap.textContent = `LAP ${lap}/${laps}`;
+    if (this.el.pauseTime) this.el.pauseTime.textContent = fmtLap(lapTime);
+    if (this.el.pauseBest) this.el.pauseBest.textContent = fmtLap(bestLap);
+  }
+
+  /* ----------------------------- transient ----------------------------- */
 
   showBanner(eyebrow, title, sub = '', tone = 'gold', duration = 1600) {
     window.clearTimeout(this._bannerTimer);
@@ -319,22 +442,16 @@ export class GameUI {
     this.el.bannerEyebrow.textContent = eyebrow;
     this.el.bannerTitle.textContent = title;
     this.el.bannerSub.textContent = sub;
-    this.setTone(tone);
-    // Restart the CSS entrance transition.
+    b.classList.remove('tone-gold', 'tone-danger', 'tone-teal');
+    if (tone) b.classList.add(`tone-${tone}`);
     void b.offsetWidth;
     b.classList.add('is-visible');
     this._bannerTimer = window.setTimeout(() => b.classList.remove('is-visible'), duration);
   }
 
-  setTone(tone) {
-    const b = this.el.banner;
-    b.classList.remove('tone-gold', 'tone-danger', 'tone-teal');
-    if (tone) b.classList.add(`tone-${tone}`);
-  }
-
   hideBanner() {
     window.clearTimeout(this._bannerTimer);
-    this.el.banner.classList.remove('is-visible');
+    this.el.banner?.classList.remove('is-visible');
   }
 
   popup(title, sub = '', tone = 'gold', small = false) {
@@ -355,29 +472,46 @@ export class GameUI {
       node.remove();
       this._popupTimers.delete(timer);
     };
-    const timer = window.setTimeout(remove, 1320);
+    const timer = window.setTimeout(remove, 1500);
     this._popupTimers.add(timer);
   }
 
   clearPopups() {
     for (const t of this._popupTimers) window.clearTimeout(t);
     this._popupTimers.clear();
-    this.el.popups.replaceChildren();
+    this.el.popups?.replaceChildren?.();
   }
 
   /* ----------------------------- results ----------------------------- */
 
   showSummary(s) {
-    this.el.resultEyebrow.textContent = 'TIME’S UP';
-    this.el.resultTitle.textContent = s.isNewBest ? 'NEW RECORD!' : 'RUN COMPLETE';
+    this.el.resultTitle.textContent = s.isNewBest ? 'NEW BEST LAP!' : 'CHEQUERED FLAG';
     this.el.newBest.classList.toggle('is-hidden', !s.isNewBest);
-    this.el.resultScore.textContent = padScore(s.score);
-    this.el.resultDistance.textContent = `${Math.floor(s.distance)} m`;
-    this.el.resultGates.textContent = String(s.gates);
-    this.el.resultTokens.textContent = String(s.tokens);
-    this.el.resultSpeed.textContent = `${Math.round(s.topSpeedKmh)} km/h`;
-    this.el.resultCombo.textContent = `x${s.maxMult}`;
+    this.el.resultTotal.textContent = fmtLap(s.totalTime);
+    this.el.resultBestLap.textContent = fmtLap(s.bestLap);
+    this.el.resultTopSpeed.textContent = `${Math.round(s.topSpeedKmh)} km/h`;
     this.el.resultCrashes.textContent = String(s.crashes);
-    this.el.resultTrick.textContent = s.bestTrick ? `${s.bestTrick.name} · +${Math.round(s.bestTrick.points)}` : '—';
+    this.el.resultBike.textContent = `${s.bike}${s.livery ? ` · ${s.livery}` : ''}`;
+
+    const table = this.el.resultLaps;
+    table.replaceChildren();
+    const best = s.bestLap;
+    (s.lapTimes || []).forEach((t, i) => {
+      const row = document.createElement('div');
+      row.className = 'lap-row';
+      const n = document.createElement('span');
+      n.textContent = `L${i + 1}`;
+      const time = document.createElement('strong');
+      time.textContent = fmtLap(t);
+      if (best != null && Math.abs(t - best) < 1e-6) row.classList.add('is-best');
+      const delta = document.createElement('small');
+      if (best != null && t > best) delta.textContent = `+${(t - best).toFixed(3)}`;
+      row.append(n, time, delta);
+      table.appendChild(row);
+    });
   }
+}
+
+function clamp01(v) {
+  return Math.min(1, Math.max(0, v));
 }
