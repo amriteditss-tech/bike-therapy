@@ -1,0 +1,11 @@
+{
+  "name": "ridgeline-gp-asset-ingest",
+  "private": true,
+  "type": "module",
+  "description": "Offline-only helpers for tools/ingest_models.py. Runtime game code has zero npm dependencies.",
+  "dependencies": {
+    "@gltf-transform/core": "^4.0.0",
+    "@gltf-transform/extensions": "^4.0.0",
+    "draco3dgltf": "^1.5.7"
+  }
+}

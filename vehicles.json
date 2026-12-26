@@ -1,0 +1,428 @@
+{
+  "version": 2,
+  "title": "RIDGELINE GP",
+  "generated": "2026-12-25T17:16:14Z",
+  "coordinateSystem": "glTF Y-up, meters; front of bike = -Z; track s increases along centerline.",
+  "track": {
+    "id": "jerez",
+    "name": "Circuito de Jerez – Ángel Nieto",
+    "locality": "Jerez de la Frontera, Spain",
+    "model": "./assets/models/tracks/jerez.glb",
+    "centerline": "./assets/data/jerez.json",
+    "lengthM": 4428.0,
+    "widthM": 13.2,
+    "scale": 0.39480871,
+    "stats": {
+      "sourceBytes": 77127128,
+      "fileBytes": 5447524,
+      "triangles": 179474,
+      "draco": true
+    },
+    "sectors": [
+      0.33,
+      0.66
+    ]
+  },
+  "bikes": [
+    {
+      "id": "bmw-s1000rr-2019",
+      "name": "BMW S1000RR",
+      "subtitle": "2019 · Inline-4 Superbike",
+      "model": "./assets/models/bikes/bmw-s1000rr-2019.glb",
+      "category": "motorcycle",
+      "source": "zip:model/bmw-s1000rr-2019/source/8788 7  80884.glb",
+      "available": true,
+      "dimensions": {
+        "width": 0.866,
+        "height": 1.209,
+        "length": 2.184,
+        "wheelbase": 1.516,
+        "frontWheel": {
+          "x": 0.0,
+          "y": -0.23,
+          "z": -0.76,
+          "radius": 0.316
+        },
+        "rearWheel": {
+          "x": -0.025,
+          "y": -0.194,
+          "z": 0.756,
+          "radius": 0.352
+        },
+        "groundOffset": 0.546,
+        "headstock": {
+          "x": 0.0,
+          "y": 0.295,
+          "z": -0.476
+        }
+      },
+      "stats": {
+        "sourceBytes": 47602852,
+        "fileBytes": 5897144,
+        "triangles": 272259,
+        "materials": 30,
+        "draco": true
+      },
+      "physics": {
+        "massKg": 197,
+        "wheelbaseM": 1.516,
+        "rakeDeg": 23.9,
+        "trailM": 0.094,
+        "cgHeightM": 0.54,
+        "frontWeightBias": 0.54,
+        "steeringMaxDeg": 24,
+        "steeringRateDegS": 150,
+        "maxLeanDeg": 50,
+        "leanRateDegS": 115,
+        "leanDamping": 7.8,
+        "frontSpringNPerM": 42000,
+        "frontRebound": 9800,
+        "frontCompression": 7600,
+        "frontTravelM": 0.12,
+        "rearSpringNPerM": 52000,
+        "rearRebound": 8600,
+        "rearCompression": 6800,
+        "rearTravelM": 0.13,
+        "tire": {
+          "frontRadiusM": 0.316,
+          "rearRadiusM": 0.345,
+          "pacejkaB": 11.2,
+          "pacejkaC": 1.55,
+          "pacejkaD": 1.24,
+          "pacejkaE": 0.42,
+          "frontPeakGrip": 1.25,
+          "rearPeakGrip": 1.2,
+          "slipPeakDeg": 7.5
+        },
+        "engine": {
+          "idleRpm": 1400,
+          "redlineRpm": 14500,
+          "shiftUpRpm": 13600,
+          "shiftDownRpm": 6200,
+          "peakTorqueNm": 113,
+          "peakTorqueRpm": 10000,
+          "engineBrakeNm": 22,
+          "inertiaKgM2": 0.075,
+          "primaryRatio": 1.55,
+          "finalDriveRatio": 2.45,
+          "gearRatios": [
+            2.95,
+            2.35,
+            1.98,
+            1.78,
+            1.66,
+            1.602
+          ],
+          "drivetrainEfficiency": 0.9,
+          "shiftCutS": 0.055,
+          "clutchEngageS": 0.32,
+          "revMatchWindowRpm": 900
+        },
+        "aero": {
+          "dragAreaCdA": 0.33,
+          "tuckCdA": 0.285,
+          "rollingResistance": 0.018
+        },
+        "brakes": {
+          "frontMaxForceN": 4600,
+          "rearMaxForceN": 1350,
+          "frontBias": 0.78,
+          "discHeatRate": 0.00055,
+          "discCoolRate": 0.22
+        },
+        "transmission": {
+          "gears": 6,
+          "manual": true,
+          "quickShift": true,
+          "autoBlip": true
+        },
+        "assists": {
+          "abs": 1,
+          "wheelieControl": 1,
+          "tractionControl": 1
+        }
+      },
+      "rig": {
+        "detect": "filename+tokens",
+        "frontWheelPivot": [
+          "wheel_lf"
+        ],
+        "frontWheelSpin": [
+          "wheel_lf.child",
+          "wheel_lf.child.001"
+        ],
+        "rearWheelPivot": [
+          "wheel_lr"
+        ],
+        "rearWheelSpin": [
+          "wheel_lr.child",
+          "wheel_lr.child.001"
+        ],
+        "frontDisc": [
+          "bikedisc_f"
+        ],
+        "rearDisc": [
+          "bikedisc_r"
+        ],
+        "forkUpper": [
+          "forks_u"
+        ],
+        "forkLower": [
+          "forks_l"
+        ],
+        "handlebars": [
+          "handlebars"
+        ],
+        "swingarm": [
+          "swingarm"
+        ],
+        "steering": [
+          "forks_u",
+          "forks_l",
+          "handlebars",
+          "misc_c",
+          "misc_d",
+          "wheel_lf.child",
+          "wheel_lf.child.001",
+          "bikedisc_f",
+          "bmws19_wings"
+        ],
+        "exhaust": [
+          "bmws19_exh_1",
+          "exhaust",
+          "exhaust_2"
+        ],
+        "windscreen": [
+          "misc_f.003"
+        ],
+        "fairings": [
+          "bodyshell",
+          "bodyshell.001",
+          "misc_g",
+          "misc_f",
+          "misc_f.002",
+          "extra_1"
+        ],
+        "headlights": [
+          "headlight_l",
+          "headlight_r",
+          "headlight_l.001",
+          "headlight_r.001",
+          "misc_f.001"
+        ],
+        "taillights": [
+          "taillight_l",
+          "taillight_r",
+          "taillight_l.001",
+          "taillight_r.001"
+        ],
+        "dials": [
+          "dials"
+        ],
+        "licencePlate": [
+          "misc_e"
+        ]
+      },
+      "materials": {
+        "paint": [
+          "Material.002",
+          "bmws_sign_1",
+          "bmws_sign_1.001",
+          "Material.010",
+          "Material.004"
+        ],
+        "engine": [
+          "Material.003",
+          "Material.005",
+          "Material.006",
+          "Material.009",
+          "Material.011",
+          "eng",
+          "m"
+        ],
+        "carbon": [
+          "Material.007",
+          "Material.008"
+        ],
+        "glass": [
+          "vehicle_generic_glasswindows2"
+        ],
+        "lights": [
+          "lights_f",
+          "light_t",
+          "dashb",
+          "script_rt_dials_race"
+        ],
+        "rubber": [
+          "tire",
+          "black_2",
+          "black_2.001"
+        ],
+        "rims": [
+          "rim"
+        ],
+        "brakeDisc": [
+          "disk"
+        ],
+        "exhaust": [
+          "ex_1",
+          "Material.011"
+        ],
+        "brushedMetal": [
+          "hand",
+          "sw",
+          "Material.006"
+        ],
+        "chrome": [
+          "vehicle_generic_smallspecmap [PRIMARY]",
+          "vehicle_generic_smallspecmap [PRIMARY].001"
+        ],
+        "decal": [
+          "vehicle_licenseplate"
+        ]
+      },
+      "liveries": [
+        {
+          "id": "motorsport",
+          "name": "M Motorsport",
+          "paint": "#e8eef2",
+          "accent": "#1c69d4",
+          "clearcoat": 1.0
+        },
+        {
+          "id": "carbon",
+          "name": "M Carbon",
+          "paint": "#1b1e23",
+          "accent": "#d9252a",
+          "clearcoat": 1.0
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight Metallic",
+          "paint": "#0e1d3a",
+          "accent": "#f2b632",
+          "clearcoat": 1.0
+        }
+      ]
+    }
+  ],
+  "traffic": [],
+  "catalog": [
+    {
+      "name": "motogp_jerez_track",
+      "category": "track",
+      "format": "glb",
+      "bytes": 77127128,
+      "triangles": 179474,
+      "source": "directory",
+      "path": "motogp_jerez_track.glb",
+      "shipped": true
+    },
+    {
+      "name": "8788 7  80884",
+      "category": "motorcycle",
+      "format": "glb",
+      "bytes": 47602852,
+      "triangles": 272262,
+      "source": "zip:model/bmw-s1000rr-2019/source/8788 7  80884.glb",
+      "path": "model/bmw-s1000rr-2019/source/8788 7  80884.glb",
+      "shipped": true
+    },
+    {
+      "name": "1",
+      "category": "car",
+      "format": "obj",
+      "bytes": 5070885,
+      "triangles": null,
+      "source": "directory",
+      "path": "68-transportation-001/Models/1.obj",
+      "shipped": false
+    },
+    {
+      "name": "2024_koenigsegg_chimera",
+      "category": "car",
+      "format": "glb",
+      "bytes": 7622232,
+      "triangles": 92775,
+      "source": "directory",
+      "path": "2024_koenigsegg_chimera.glb",
+      "shipped": true
+    },
+    {
+      "name": "bmw_m4",
+      "category": "car",
+      "format": "glb",
+      "bytes": 43020024,
+      "triangles": 872966,
+      "source": "directory",
+      "path": "bmw_m4.glb",
+      "shipped": false
+    },
+    {
+      "name": "Ferarri+Testarossa",
+      "category": "car",
+      "format": "obj",
+      "bytes": 7303625,
+      "triangles": null,
+      "source": "directory",
+      "path": "Ferarri+Testarossa.obj",
+      "shipped": false
+    },
+    {
+      "name": "jeep_wrangler_rubicon_4xe_2024",
+      "category": "car",
+      "format": "glb",
+      "bytes": 28713560,
+      "triangles": 277011,
+      "source": "directory",
+      "path": "jeep_wrangler_rubicon_4xe_2024.glb",
+      "shipped": true
+    },
+    {
+      "name": "Mercedes+Benz+GLS+580",
+      "category": "car",
+      "format": "obj",
+      "bytes": 30840756,
+      "triangles": null,
+      "source": "directory",
+      "path": "Mercedes+Benz+GLS+580.obj",
+      "shipped": false
+    }
+  ],
+  "garage": {
+    "defaultBike": "bmw-s1000rr-2019",
+    "defaultLivery": "motorsport",
+    "setups": [
+      {
+        "id": "race",
+        "name": "Race",
+        "description": "Balanced slicks, stock gearing, medium TC.",
+        "tune": {
+          "tc": 1.0,
+          "gearBias": 0.0,
+          "brakeBias": 0.78
+        }
+      },
+      {
+        "id": "wet",
+        "name": "Wet",
+        "description": "Softer torque map, earlier shifts, more TC and engine braking.",
+        "tune": {
+          "tc": 1.3,
+          "gearBias": -0.04,
+          "brakeBias": 0.74
+        }
+      },
+      {
+        "id": "top",
+        "name": "Top Speed",
+        "description": "Taller final drive for the long Jerez straight.",
+        "tune": {
+          "tc": 0.85,
+          "gearBias": 0.07,
+          "brakeBias": 0.8
+        }
+      }
+    ]
+  }
+}
