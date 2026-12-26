@@ -9,6 +9,31 @@ import { JerezTrack } from './track.js';
  * loading screen can show real numbers.
  */
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Fetches with a few retries so a flaky mobile connection does not kill boot. */
+async function fetchWithRetry(url, { attempts = 3, cache = 'no-cache' } = {}) {
+  let lastError = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(url, { cache });
+      if (!response.ok) {
+        const error = new Error(`${url} → HTTP ${response.status}`);
+        const retryable = response.status >= 500 || response.status === 408 || response.status === 429;
+        if (!retryable) throw Object.assign(error, { retryable: false });
+        lastError = error;
+      } else {
+        return response;
+      }
+    } catch (error) {
+      if (error?.retryable === false) throw error;
+      lastError = error;
+    }
+    if (attempt < attempts - 1) await sleep(350 * (attempt + 1) + Math.random() * 250);
+  }
+  throw lastError;
+}
+
 export class AssetLibrary {
   constructor({ dracoPath = './vendor/draco/' } = {}) {
     this.manifest = null;
@@ -18,6 +43,7 @@ export class AssetLibrary {
     this.bikeSpec = null;
     this.bikeScene = null;
     this._gltf = null;
+    this._draco = null;
   }
 
   /** Shared GLTFLoader with the Draco decoder wired up. */
@@ -28,22 +54,39 @@ export class AssetLibrary {
       draco.setDecoderConfig({ type: 'wasm' });
       const loader = new GLTFLoader();
       loader.setDRACOLoader(draco);
+      this._draco = draco;
       this._gltf = loader;
     }
     return this._gltf;
   }
 
-  _loadJson(url) {
-    return fetch(url, { cache: 'no-cache' }).then((r) => {
-      if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`);
-      return r.json();
-    });
+  async _loadJson(url) {
+    const response = await fetchWithRetry(url);
+    return response.json();
   }
 
-  _loadGltf(url, onProgress) {
-    return new Promise((resolve, reject) => {
-      this.gltfLoader.load(url, resolve, onProgress, reject);
-    });
+  /** Loads a GLB, retrying both the file itself and the Draco decoder download. */
+  async _loadGltf(url, onProgress) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await new Promise((resolve, reject) => {
+          this.gltfLoader.load(url, resolve, onProgress, reject);
+        });
+      } catch (error) {
+        lastError = error;
+        const status = error?.target?.status ?? 0;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) break;
+        // DRACOLoader caches a rejected decoder promise forever; clear it so the retry re-fetches.
+        if (this._draco) {
+          this._draco.decoderPending = null;
+          this._draco.workerSourceURL = '';
+        }
+        if (attempt < 2) await sleep(450 * (attempt + 1) + Math.random() * 300);
+      }
+    }
+    const reason = lastError?.message || lastError?.type || lastError || 'unknown error';
+    throw new Error(`could not load ${url} (${reason})`);
   }
 
   async load({ base = '.', onProgress = null } = {}) {
@@ -57,7 +100,8 @@ export class AssetLibrary {
     this.track = new JerezTrack(centerline);
 
     report(0.16, 'Circuito de Jerez');
-    const trackGltf = await this._loadGltf(base + trackSpec.model.replace(/^\.\//, '/'), (e) => {
+    const trackUrl = base + trackSpec.model.replace(/^\.\//, '/');
+    const trackGltf = await this._loadGltf(trackUrl, (e) => {
       if (e?.total) report(0.16 + 0.42 * (e.loaded / e.total), 'Circuito de Jerez');
     });
     this.trackScene = trackGltf.scene;
@@ -65,7 +109,8 @@ export class AssetLibrary {
 
     const bikeSpec = this.manifest.bikes.find((b) => b.available) || this.manifest.bikes[0];
     report(0.6, bikeSpec.name);
-    const bikeGltf = await this._loadGltf(base + bikeSpec.model.replace(/^\.\//, '/'), (e) => {
+    const bikeUrl = base + bikeSpec.model.replace(/^\.\//, '/');
+    const bikeGltf = await this._loadGltf(bikeUrl, (e) => {
       if (e?.total) report(0.6 + 0.38 * (e.loaded / e.total), bikeSpec.name);
     });
     this.bikeScene = bikeGltf.scene;

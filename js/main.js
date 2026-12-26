@@ -6,6 +6,8 @@ import { Game } from './game.js';
 import { AssetLibrary } from './assets.js';
 import { World, QUALITY_TIERS } from './world.js';
 
+/** Visible in the fatal panel so stale cached builds are easy to spot. */
+const BUILD = '2026-12-26.1';
 const SAVE_KEY = 'ridgeline-gp.save.v1';
 const DEFAULT_SAVE = {
   bestLap: 0,
@@ -55,7 +57,7 @@ function detectQuality() {
   return coarse ? 'balanced' : 'high';
 }
 
-function showFatal(message) {
+function showFatal(message, error = null) {
   const loading = document.getElementById('screen-loading');
   if (!loading) return;
   loading.innerHTML = '';
@@ -68,8 +70,48 @@ function showFatal(message) {
   text.style.textAlign = 'center';
   text.style.lineHeight = '1.6';
   text.textContent = message;
-  loading.append(title, text);
+
+  const nodes = [title, text];
+  if (error) {
+    const detail = document.createElement('pre');
+    detail.className = 'loader-error';
+    detail.style.cssText =
+      'max-width:46ch;margin:0;padding:10px 12px;border-radius:8px;background:rgba(0,0,0,0.35);' +
+      'font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#ffc2b4;text-align:left;' +
+      'white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text';
+    const stage = error.stage ? `stage=${error.stage}\n` : '';
+    const head = `${error.name || 'Error'}: ${error.message || String(error)}`;
+    const stack = String(error.stack || '')
+      .split('\n')
+      .filter((line) => /js\/|vendor\//.test(line) && !line.includes('showFatal'))
+      .slice(0, 2)
+      .join('\n');
+    detail.textContent = `${head}\n${stage}${stack ? stack + '\n' : ''}build ${BUILD}`;
+    nodes.push(detail);
+  }
+
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn btn-primary';
+  retry.textContent = 'RELOAD';
+  retry.addEventListener('click', () => window.location.reload());
+  nodes.push(retry);
+
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px;max-width:92vw';
+  wrap.append(...nodes);
+  loading.append(wrap);
   document.body.dataset.state = 'fatal';
+}
+
+/** Runs a boot step and tags any thrown error with the step name. */
+async function step(name, fn) {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error && typeof error === 'object' && !error.stage) error.stage = name;
+    throw error;
+  }
 }
 
 async function boot() {
@@ -78,6 +120,7 @@ async function boot() {
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
   let quality = save.quality || detectQuality();
   if (!QUALITY_TIERS[quality]) quality = detectQuality();
+  console.info(`[RIDGELINE GP] build ${BUILD} · quality ${quality}`);
 
   let renderer;
   try {
@@ -90,7 +133,10 @@ async function boot() {
     });
   } catch (error) {
     console.error('WebGL init failed', error);
-    showFatal('RIDGELINE GP needs WebGL to draw the Jerez circuit. Try enabling hardware acceleration or a newer browser.');
+    showFatal(
+      'RIDGELINE GP needs WebGL to draw the Jerez circuit. Try enabling hardware acceleration or a newer browser.',
+      error,
+    );
     return;
   }
 
@@ -118,17 +164,22 @@ async function boot() {
   const ui = new GameUI(handlers);
 
   const assets = new AssetLibrary();
-  await assets.load({
-    base: '.',
-    onProgress: ({ frac, label }) => ui.setLoadingProgress({ frac, label }),
-  });
+  await step('assets', () =>
+    assets.load({
+      base: '.',
+      onProgress: ({ frac, label }) => ui.setLoadingProgress({ frac, label }),
+    }),
+  );
 
-  const world = new World(renderer, scene, camera, assets, {
-    quality,
-    reducedMotion,
-    maxAnisotropy: 16,
+  const world = await step('world', () => {
+    const w = new World(renderer, scene, camera, assets, {
+      quality,
+      reducedMotion,
+      maxAnisotropy: 16,
+    });
+    w.buildMinimap(150, 150);
+    return w;
   });
-  world.buildMinimap(150, 150);
 
   /* ----------------------------- game + handlers ----------------------------- */
 
@@ -334,10 +385,12 @@ async function boot() {
 
   /* ----------------------------- go ----------------------------- */
 
-  ui.setSound(save.sound);
-  applyQuality(quality);
-  refreshGarage();
-  game.enterMenu();
+  await step('menu', async () => {
+    ui.setSound(save.sound);
+    applyQuality(quality);
+    refreshGarage();
+    game.enterMenu();
+  });
   requestAnimationFrame(frame);
 
   if ('serviceWorker' in navigator) {
@@ -353,6 +406,10 @@ async function boot() {
 }
 
 boot().catch((error) => {
-  console.error(error);
-  showFatal('Something went wrong while rolling the bike out of the garage. Reload the page to try again.');
+  console.error(`[RIDGELINE GP] boot failed (build ${BUILD})`, error);
+  const message =
+    error?.stage === 'assets'
+      ? 'Could not load the Jerez circuit and bike models. Check your connection and reload to try again.'
+      : 'Something went wrong while rolling the bike out of the garage. Reload the page to try again.';
+  showFatal(message, error);
 });

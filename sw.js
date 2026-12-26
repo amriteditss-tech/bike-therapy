@@ -7,7 +7,7 @@
  *
  * Bump CACHE_VERSION to force old caches to be dropped.
  */
-const CACHE_VERSION = 'ridgeline-gp-v1';
+const CACHE_VERSION = 'ridgeline-gp-v2';
 
 const ASSETS = [
   './',
@@ -89,9 +89,11 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(request)
+    // no-cache revalidates with the server (fast 304s when unchanged) so the
+    // browser HTTP cache can never pin an old JS bundle after a deploy.
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
-        if (response && response.ok) {
+        if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();
           caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
         }
